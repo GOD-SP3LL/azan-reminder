@@ -57,6 +57,7 @@ export const PRESET_LOCATIONS = {
 };
 
 export const PRESET_LOCATIONS_LIST = Object.values(PRESET_LOCATIONS);
+export const LOCATIONS = PRESET_LOCATIONS_LIST;
 
 // Extended global cities catalog for rich search suggestions
 const ADDITIONAL_LOCATIONS = [

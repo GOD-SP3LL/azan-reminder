@@ -1,0 +1,152 @@
+/**
+ * Animation Styles & CSS Keyframes
+ * Preserves all 11 CSS keyframe animations from source HTML/SVG designs:
+ * .tw, .pulse, .drift, .drift2, .fly, .shim, .float, .flick, .shoot, .spin, .gr
+ * and strictly respects @media (prefers-reduced-motion: reduce).
+ */
+
+/* Animation Classes */
+.tw {
+  animation: tw 3s ease-in-out infinite;
+}
+
+.pulse {
+  animation: pulse 6s ease-in-out infinite;
+}
+
+.drift {
+  animation: drift 14s ease-in-out infinite alternate;
+}
+
+.drift2 {
+  animation: drift 19s ease-in-out infinite alternate-reverse;
+}
+
+.fly {
+  animation: fly 16s linear infinite;
+}
+
+.shim {
+  animation: shim 3.2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.float {
+  animation: float 7s ease-in-out infinite;
+}
+
+.flick {
+  animation: flick 3.4s ease-in-out infinite;
+}
+
+.shoot {
+  animation: shoot 8s ease-in infinite;
+  opacity: 0;
+}
+
+.spin {
+  animation: spin 50s linear infinite;
+  transform-origin: 128px 56px;
+}
+
+.gr {
+  animation: gr 0.5s steps(4) infinite;
+}
+
+/* Keyframe Definitions */
+@keyframes tw {
+  0%, 100% { opacity: 0.2; }
+  50% { opacity: 1; }
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+@keyframes drift {
+  0% { transform: translateX(-14px); }
+  100% { transform: translateX(14px); }
+}
+
+@keyframes fly {
+  0% { transform: translateX(-30px); }
+  100% { transform: translateX(190px); }
+}
+
+@keyframes shim {
+  0%, 100% {
+    opacity: 0.3;
+    transform: scaleX(0.8);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scaleX(1.1);
+  }
+}
+
+@keyframes float {
+  0%, 100% {
+    transform: translateY(0);
+    opacity: 0.2;
+  }
+  50% {
+    transform: translateY(-8px);
+    opacity: 0.9;
+  }
+}
+
+@keyframes flick {
+  0%, 100% { opacity: 0.95; }
+  45% { opacity: 0.6; }
+  60% { opacity: 1; }
+}
+
+@keyframes shoot {
+  0% {
+    opacity: 0;
+    transform: translate(-20px, -10px);
+  }
+  3% {
+    opacity: 1;
+  }
+  10% {
+    opacity: 0;
+    transform: translate(70px, 34px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(70px, 34px);
+  }
+}
+
+@keyframes spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes gr {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(-6px, 4px); }
+  50% { transform: translate(5px, -5px); }
+  75% { transform: translate(-4px, -3px); }
+  100% { transform: translate(0, 0); }
+}
+
+/* Reduced Motion Accessibility */
+@media (prefers-reduced-motion: reduce) {
+  .tw,
+  .pulse,
+  .drift,
+  .drift2,
+  .fly,
+  .shim,
+  .float,
+  .flick,
+  .shoot,
+  .spin,
+  .gr {
+    animation: none !important;
+  }
+}

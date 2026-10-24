@@ -1,0 +1,1032 @@
+/**
+ * Layout and UI Styling: Azan Interactive Web Application
+ * Strict reproduction of azan-app-v1-dark.html and azan-app-v1-light.html
+ */
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-ui, 'Figtree', sans-serif);
+  background: var(--bg-canvas-outer, #0A0A0B);
+  color: var(--text-primary, #FFFFFF);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button {
+  font-family: inherit;
+  border: 0;
+  cursor: pointer;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  outline: none;
+}
+
+input {
+  font-family: inherit;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+}
+
+/* Outer Desktop Shell Container for previewing */
+.app-viewport-wrapper {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 40px;
+  background: var(--bg-canvas-outer);
+  min-height: 100vh;
+}
+
+/* 44px Mobile Phone Chassis Container */
+.phone-frame {
+  position: relative;
+  width: 390px;
+  height: 844px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 44px;
+  background: var(--bg-canvas-app);
+  border: 1px solid var(--border-card);
+  box-shadow: var(--shadow-card);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+}
+
+/* Top Status Bar (9:41, Cellular & Battery) */
+.status-bar {
+  height: 44px;
+  flex-shrink: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 28px 0;
+  font-size: 15px;
+  font-weight: 600;
+  user-select: none;
+}
+
+.status-bar-time {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.status-bar-icons {
+  display: flex;
+  align-items: center;
+}
+
+/* Main Screen Viewport & Scroll Area */
+.screen-scroll-container {
+  flex: 1;
+  padding: 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* IE/Edge */
+  padding-bottom: 96px; /* Space for bottom navigation */
+}
+
+.screen-scroll-container::-webkit-scrollbar {
+  display: none; /* Chrome, Safari, Opera */
+}
+
+/* Squircle Cards */
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: 20px;
+  corner-shape: squircle;
+  box-shadow: var(--shadow-card);
+}
+
+.card-compact {
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: 20px;
+  corner-shape: squircle;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Screen 1: Times Screen Styles                                              */
+/* -------------------------------------------------------------------------- */
+
+.location-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.location-pill-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 17px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.location-date-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.authority-badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--bg-badge);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.authority-badge:hover {
+  opacity: 0.85;
+}
+
+/* Hero Active Prayer Card */
+.hero-card {
+  height: 190px;
+  box-sizing: border-box;
+  padding: 14px;
+  display: flex;
+  gap: 14px;
+  flex-shrink: 0;
+}
+
+.hero-scene-preview {
+  width: 150px;
+  height: 162px;
+  border-radius: 12px;
+  corner-shape: squircle;
+  display: block;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.hero-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.hero-bell-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--bg-badge);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+
+.hero-bell-btn:hover {
+  opacity: 0.8;
+}
+
+.hero-tag {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-align: right;
+  text-transform: uppercase;
+}
+
+.hero-arabic-title {
+  font-family: var(--font-arabic, 'Amiri', serif);
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: right;
+  color: var(--text-arabic-hero);
+}
+
+.hero-next-row {
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 7px;
+  font-size: 13px;
+  margin-top: 2px;
+  white-space: nowrap;
+}
+
+.hero-next-arabic {
+  font-family: var(--font-arabic, 'Amiri', serif);
+  font-size: 16px;
+  color: var(--text-arabic-sub);
+}
+
+.hero-next-time {
+  color: var(--text-secondary-alt);
+}
+
+.hero-countdown {
+  font-weight: 600;
+}
+
+.hero-progress-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--progress-track);
+  margin-top: 8px;
+  overflow: hidden;
+}
+
+.hero-progress-fill {
+  height: 4px;
+  border-radius: 2px;
+  transition: width 0.3s ease;
+}
+
+.hero-since-footer {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+/* Prayer Schedule Table Card */
+.schedule-table-card {
+  padding: 4px;
+  flex-shrink: 0;
+}
+
+.schedule-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 52px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  transition: background-color 0.15s ease;
+}
+
+.schedule-row + .schedule-row {
+  border-top: 1px solid var(--border-card);
+}
+
+.schedule-row.active {
+  border-radius: 12px;
+  background: var(--row-active-bg);
+  border-top-color: transparent !important;
+}
+
+.schedule-row.past {
+  color: var(--text-dimmed);
+}
+
+.schedule-row.upcoming {
+  color: var(--text-secondary-alt);
+}
+
+.schedule-row-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.schedule-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.schedule-dot-spacer {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+}
+
+.schedule-name-en {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.schedule-row.active .schedule-name-en {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.schedule-name-ar {
+  font-family: var(--font-arabic, 'Amiri', serif);
+  font-size: 14px;
+  line-height: 1.1;
+  color: var(--text-secondary-alt);
+}
+
+.schedule-row.active .schedule-name-ar {
+  color: var(--text-arabic-sub);
+}
+
+.schedule-row-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.schedule-row.active .schedule-row-right {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.bell-icon-active {
+  stroke: var(--accent-primary);
+}
+
+.bell-icon-dimmed {
+  stroke: var(--text-dimmed);
+}
+
+.bell-icon-upcoming {
+  stroke: var(--text-secondary-alt);
+}
+
+/* Qibla Direction Card */
+.qibla-card {
+  height: 52px;
+  box-sizing: border-box;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.qibla-card:hover {
+  opacity: 0.9;
+}
+
+.qibla-card-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.qibla-card-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--text-secondary-alt);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Screen Top Navigation Bar (Shared across Calculation, Location, Settings)  */
+/* -------------------------------------------------------------------------- */
+
+.screen-top-bar {
+  height: 44px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.nav-back-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 18px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.nav-back-btn:hover {
+  opacity: 0.8;
+}
+
+.screen-title {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.nav-spacer {
+  width: 36px;
+}
+
+/* Large Settings Title */
+.screen-large-title {
+  font-size: 30px;
+  font-weight: 700;
+  padding: 4px 6px 0;
+  flex-shrink: 0;
+}
+
+/* Section Header Text */
+.section-header-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-secondary);
+  padding: 0 6px;
+  margin-bottom: -6px;
+  text-transform: uppercase;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Screen 2: Calculation Method Screen Styles                                */
+/* -------------------------------------------------------------------------- */
+
+.preview-strip-card {
+  padding: 12px 16px;
+  flex-shrink: 0;
+}
+
+.preview-strip-header {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+}
+
+.preview-strip-grid {
+  display: flex;
+  justify-content: space-between;
+}
+
+.preview-strip-col {
+  text-align: center;
+}
+
+.preview-prayer-name {
+  font-size: 10px;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.preview-prayer-time {
+  font-size: 13px;
+  font-weight: 700;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Authority Radio Item */
+.authority-radio-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 52px;
+  box-sizing: border-box;
+  padding: 6px 16px;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.authority-radio-item + .authority-radio-item {
+  border-top: 1px solid var(--border-card);
+}
+
+.authority-radio-item:hover {
+  background-color: var(--row-active-bg);
+}
+
+.authority-info-name {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.authority-radio-item.selected .authority-info-name {
+  font-weight: 600;
+}
+
+.authority-info-sub {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-top: 1px;
+}
+
+.radio-indicator {
+  width: 22px;
+  height: 22px;
+  border-radius: 11px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.radio-indicator.selected {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+}
+
+.more-methods-btn {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 44px;
+  padding: 0 16px;
+  border-top: 1px solid var(--border-card);
+  font-size: 14px;
+  color: var(--accent-primary);
+  font-weight: 600;
+  width: 100%;
+  cursor: pointer;
+}
+
+/* Segmented Control Component */
+.segmented-control {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--bg-card-elevated);
+}
+
+.segmented-btn {
+  flex: 1;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.segmented-btn.active {
+  background: var(--segmented-btn-active-bg);
+  color: var(--segmented-btn-active-text);
+}
+
+.segmented-btn:not(.active) {
+  background: transparent;
+  color: var(--segmented-btn-inactive-text);
+}
+
+.control-caption {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-top: 8px;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Screen 3: Location Screen Styles                                          */
+/* -------------------------------------------------------------------------- */
+
+.map-preview-container {
+  border-radius: 20px;
+  corner-shape: squircle;
+  display: block;
+  flex-shrink: 0;
+  width: 358px;
+  height: 150px;
+  overflow: hidden;
+}
+
+.switch-control-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 46px;
+  box-sizing: border-box;
+  padding: 6px 16px;
+}
+
+.switch-label-title {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.switch-label-sub {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-top: 1px;
+}
+
+/* iOS Toggle Switch */
+.toggle-switch {
+  width: 44px;
+  height: 26px;
+  border-radius: 13px;
+  position: relative;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+
+.toggle-switch.on {
+  background: var(--accent-primary);
+}
+
+.toggle-switch.off {
+  background: var(--text-dimmed);
+}
+
+.toggle-knob {
+  position: absolute;
+  top: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  box-shadow: var(--shadow-switch);
+  transition: left 0.2s cubic-bezier(0.2, 0.85, 0.32, 1.2);
+}
+
+.toggle-switch.on .toggle-knob {
+  left: 20px;
+}
+
+.toggle-switch.off .toggle-knob {
+  left: 2px;
+}
+
+/* Auto-suggested Method Banner */
+.suggested-banner {
+  padding: 12px 16px;
+  flex-shrink: 0;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.banner-badge-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 14px;
+  background: var(--accent-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.banner-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.banner-subtitle {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-top: 1px;
+}
+
+/* Search Input Box */
+.search-input-box {
+  height: 40px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--bg-card-elevated);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.search-field {
+  flex: 1;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.search-field::placeholder {
+  color: var(--text-secondary);
+}
+
+/* Saved Location Rows */
+.saved-location-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 46px;
+  box-sizing: border-box;
+  padding: 6px 16px;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.saved-location-row + .saved-location-row {
+  border-top: 1px solid var(--border-card);
+}
+
+.saved-location-row:hover {
+  background: var(--row-active-bg);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Screen 4: Settings Screen Styles                                          */
+/* -------------------------------------------------------------------------- */
+
+.settings-nav-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 46px;
+  box-sizing: border-box;
+  padding: 6px 16px;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.settings-nav-row + .settings-nav-row {
+  border-top: 1px solid var(--border-card);
+}
+
+.settings-nav-row:hover {
+  background: var(--row-active-bg);
+}
+
+.settings-row-title {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.settings-row-value {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--text-secondary-alt);
+}
+
+.settings-segmented-group {
+  padding: 8px 16px 12px;
+}
+
+.settings-segmented-group + .settings-segmented-group {
+  border-top: 1px solid var(--border-card);
+}
+
+.audio-preview-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 14px;
+  background: var(--bg-card-elevated);
+  border: 1px solid var(--border-card);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.audio-preview-btn:hover {
+  background: var(--bg-badge);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Modal Dialog: Manual Time Adjustments System                              */
+/* -------------------------------------------------------------------------- */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.25s ease, visibility 0.25s ease;
+}
+
+.modal-backdrop.open {
+  opacity: 1;
+  visibility: visible;
+}
+
+.modal-sheet {
+  width: 358px;
+  max-height: 85vh;
+  box-sizing: border-box;
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: 20px;
+  corner-shape: squircle;
+  box-shadow: var(--shadow-card);
+  color: var(--text-primary);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transform: translateY(20px) scale(0.98);
+  transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.modal-backdrop.open .modal-sheet {
+  transform: translateY(0) scale(1);
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--border-card);
+  padding-bottom: 10px;
+}
+
+.modal-title {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.modal-subtitle {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.modal-done-btn {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--accent-primary);
+  cursor: pointer;
+  padding: 4px 8px;
+}
+
+.adjustment-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+}
+
+.adjustment-row + .adjustment-row {
+  border-top: 1px solid var(--border-card);
+}
+
+.adjustment-label {
+  display: flex;
+  flex-direction: column;
+}
+
+.adjustment-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.adjustment-current-time {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.adjustment-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stepper-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 16px;
+  background: var(--bg-card-elevated);
+  border: 1px solid var(--border-card);
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.12s;
+}
+
+.stepper-btn:hover {
+  background: var(--bg-badge);
+}
+
+.stepper-btn:active {
+  transform: scale(0.94);
+}
+
+.adjustment-val-badge {
+  min-width: 58px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--bg-card-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.modal-reset-btn {
+  width: 100%;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--bg-card-elevated);
+  border: 1px solid var(--border-card);
+  color: var(--text-secondary-alt);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-top: 6px;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.modal-reset-btn:hover {
+  background: var(--bg-badge);
+  color: var(--text-primary);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Bottom Navigation Bar                                                     */
+/* -------------------------------------------------------------------------- */
+
+.bottom-nav-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 84px;
+  box-sizing: border-box;
+  padding: 10px 8px 0;
+  display: flex;
+  background: var(--bg-card);
+  border-top: 1px solid var(--border-card);
+  z-index: 50;
+}
+
+.nav-tab-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  transition: color 0.15s ease;
+}
+
+.nav-tab-item.active {
+  color: var(--accent-primary);
+}
+
+.nav-tab-item svg {
+  stroke: currentColor;
+}
+
+.home-indicator-pill {
+  position: absolute;
+  left: 128px;
+  bottom: 8px;
+  width: 134px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--home-indicator);
+  pointer-events: none;
+}
