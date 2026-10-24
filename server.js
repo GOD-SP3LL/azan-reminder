@@ -1,6 +1,6 @@
 /**
  * Zero-Dependency Local Static Web Server
- * Serves the Azan interactive web app and widget simulator at http://localhost:3000
+ * Automatically finds an open port if 3800 is occupied.
  */
 
 import http from 'node:http';
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+let PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3800;
 const HOST = 'localhost';
 
 const MIME_TYPES = {
@@ -31,7 +31,6 @@ const MIME_TYPES = {
 };
 
 const server = http.createServer((req, res) => {
-  // CORS & Security headers
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
 
@@ -41,13 +40,11 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // Parse URL pathname
   let reqPath = decodeURIComponent(req.url.split('?')[0]);
   if (reqPath === '/' || reqPath === '') {
     reqPath = '/index.html';
   }
 
-  // Normalize path and prevent directory traversal
   const safePath = path.normalize(path.join(__dirname, reqPath));
   if (!safePath.startsWith(__dirname)) {
     res.writeHead(403, { 'Content-Type': 'text/plain' });
@@ -86,9 +83,23 @@ const server = http.createServer((req, res) => {
   });
 });
 
-server.listen(PORT, HOST, () => {
-  console.log(`\n========================================================`);
-  console.log(`  🕋 Azan App & Widget Simulator Server is Running!`);
-  console.log(`  Local URL: http://${HOST}:${PORT}`);
-  console.log(`========================================================\n`);
-});
+function startServer(portToTry) {
+  server.removeAllListeners('error');
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      console.log(`Port ${portToTry} in use, trying ${portToTry + 1}...`);
+      startServer(portToTry + 1);
+    } else {
+      console.error('Server error:', err);
+    }
+  });
+
+  server.listen(portToTry, HOST, () => {
+    console.log(`\n========================================================`);
+    console.log(`  🕋 Azan App & Widget Simulator Server is Running!`);
+    console.log(`  Local URL: http://${HOST}:${portToTry}`);
+    console.log(`========================================================\n`);
+  });
+}
+
+startServer(PORT);

@@ -12,7 +12,7 @@ import {
   Madhab as AdhanMadhab,
   HighLatitudeRule as AdhanHighLatitudeRule,
   PolarCircleResolution as AdhanPolarCircleResolution
-} from 'adhan';
+} from '../vendor/adhan.esm.js';
 
 import {
   Prayer,
