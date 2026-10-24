@@ -1,0 +1,25 @@
+{
+  "name": "azan-reminder",
+  "version": "1.0.0",
+  "description": "High precision Islamic prayer times and widget simulator web application",
+  "main": "src/main.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "test": "node tests/e2e/runner.js && node --test tests/unit/*.test.js",
+    "test:unit": "node --test tests/unit/*.test.js",
+    "test:e2e": "node tests/e2e/runner.js"
+  },
+  "keywords": [
+    "azan",
+    "prayer-times",
+    "qibla",
+    "islamic-astronomy"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "adhan": "^4.4.6"
+  }
+}
