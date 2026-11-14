@@ -1,0 +1,75 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="240dp"
+    android:height="240dp"
+    android:viewportWidth="240"
+    android:viewportHeight="240">
+
+    <!-- Outer Ring -->
+    <path
+        android:strokeColor="#308E8E93"
+        android:strokeWidth="1.5"
+        android:pathData="M120,8 A112,112 0 1,0 120,232 A112,112 0 1,0 120,8 Z" />
+
+    <!-- Inner Circle Track -->
+    <path
+        android:strokeColor="#208E8E93"
+        android:strokeWidth="1"
+        android:pathData="M120,28 A92,92 0 1,0 120,212 A92,92 0 1,0 120,28 Z" />
+
+    <!-- Cardinal Ticks -->
+    <!-- North (Red/Orange) -->
+    <path
+        android:strokeColor="#FF453A"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M120,8 L120,24" />
+
+    <!-- South -->
+    <path
+        android:strokeColor="#8E8E93"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M120,216 L120,232" />
+
+    <!-- East -->
+    <path
+        android:strokeColor="#8E8E93"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M216,120 L232,120" />
+
+    <!-- West -->
+    <path
+        android:strokeColor="#8E8E93"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M8,120 L24,120" />
+
+    <!-- Intermediate 45 deg Ticks -->
+    <!-- NE -->
+    <path
+        android:strokeColor="#508E8E93"
+        android:strokeWidth="1.5"
+        android:pathData="M188,52 L198,42" />
+    <!-- SE -->
+    <path
+        android:strokeColor="#508E8E93"
+        android:strokeWidth="1.5"
+        android:pathData="M188,188 L198,198" />
+    <!-- SW -->
+    <path
+        android:strokeColor="#508E8E93"
+        android:strokeWidth="1.5"
+        android:pathData="M52,188 L42,198" />
+    <!-- NW -->
+    <path
+        android:strokeColor="#508E8E93"
+        android:strokeWidth="1.5"
+        android:pathData="M52,52 L42,42" />
+
+    <!-- Minor 30/60 deg Ticks -->
+    <path
+        android:strokeColor="#308E8E93"
+        android:strokeWidth="1"
+        android:pathData="M166,20 L168,26 M74,20 L72,26 M220,74 L214,76 M220,166 L214,164 M166,220 L168,214 M74,220 L72,214 M20,166 L26,164 M20,74 L26,76" />
+</vector>

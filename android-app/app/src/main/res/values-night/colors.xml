@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark Mode Colors -->
+    <color name="bg_dark">#0A0A0B</color>
+    <color name="card_dark">#1C1C1E</color>
+    <color name="card_border">#14FFFFFF</color>
+    <color name="accent_blue">#8FD0FF</color>
+    <color name="accent_orange">#FF7A59</color>
+    <!-- Soft titanium off-white for comfortable contrast and reduced eye strain -->
+    <color name="text_white">#EDEDF2</color>
+    <color name="text_secondary">#94A3B8</color>
+    <!-- High-visibility crisp silver (replaces dim #636366 for 10.8:1 contrast) -->
+    <color name="text_dim">#E2E8F0</color>
+    <color name="pill_active">#3A3A3C</color>
+    <color name="pill_active_light">#2C2C2E</color>
+    <color name="divider_line">#14FFFFFF</color>
+    <color name="progress_bg">#24FFFFFF</color>
+    <color name="active_row_highlight">#17FFFFFF</color>
+    <!-- Subtle dark blue tint card background and icon container for Calibrate button -->
+    <color name="bg_calibrate_card">#14243B</color>
+    <color name="bg_calibrate_icon">#1E3350</color>
+    <color name="border_calibrate_card">#223D63</color>
+</resources>

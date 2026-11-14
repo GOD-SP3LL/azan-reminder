@@ -1,171 +1,1990 @@
 package com.azan.reminder
 
-import android.annotation.SuppressLint
+import android.Manifest
+import android.app.Dialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
-import android.media.AudioAttributes
-import android.media.MediaPlayer
-import android.media.RingtoneManager
+import android.graphics.drawable.ColorDrawable
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.location.Geocoder
+import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Surface
 import android.view.View
-import android.view.WindowManager
-import android.webkit.ConsoleMessage
-import android.webkit.JavascriptInterface
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.view.ViewGroup
+import android.view.Window
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.webkit.WebViewAssetLoader
+import androidx.core.view.updatePadding
+import com.azan.reminder.core.AstronomicalCalculator
+import com.azan.reminder.core.CalculationAuthority
+import com.azan.reminder.core.CityDatabase
+import com.azan.reminder.core.CityLocation
+import com.azan.reminder.core.Coordinates
+import com.azan.reminder.core.Madhab
+import com.azan.reminder.core.PrayerPreferences
+import com.azan.reminder.core.PrayerSchedule
+import com.azan.reminder.databinding.ActivityMainBinding
+import com.azan.reminder.databinding.FragmentCalendarBinding
+import com.azan.reminder.databinding.FragmentCalculationBinding
+import com.azan.reminder.databinding.FragmentLocationBinding
+import com.azan.reminder.databinding.FragmentQiblaBinding
+import com.azan.reminder.databinding.FragmentSettingsBinding
+import com.azan.reminder.databinding.FragmentTimesBinding
+import com.azan.reminder.databinding.ItemAdjustmentRowBinding
+import com.azan.reminder.databinding.ItemCalendarDayBinding
+import com.azan.reminder.databinding.ItemLocationRowBinding
+import com.azan.reminder.databinding.ItemMethodRowBinding
+import com.azan.reminder.notifications.PrayerAlarmScheduler
+import com.azan.reminder.notifications.PrayerNotificationManager
+import com.azan.reminder.ui.animations.IosAnimationHelper
+import com.azan.reminder.ui.animations.IosHaptics
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.abs
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : AppCompatActivity(), SensorEventListener {
 
-    private lateinit var webView: WebView
-    private lateinit var assetLoader: WebViewAssetLoader
+    private lateinit var binding: ActivityMainBinding
+    private lateinit var prefs: PrayerPreferences
 
-    @SuppressLint("SetJavaScriptEnabled")
+    // Screen views
+    private var timesBinding: FragmentTimesBinding? = null
+    private var qiblaBinding: FragmentQiblaBinding? = null
+    private var calendarBinding: FragmentCalendarBinding? = null
+    private var settingsBinding: FragmentSettingsBinding? = null
+    private var calcBinding: FragmentCalculationBinding? = null
+    private var locBinding: FragmentLocationBinding? = null
+
+    // Screen State Navigation
+    private enum class Screen {
+        TIMES, QIBLA, CALENDAR, SETTINGS, SUB_CALCULATION, SUB_LOCATION
+    }
+
+    private var currentScreen: Screen = Screen.TIMES
+    private var previousScreen: Screen = Screen.TIMES
+
+    // Sensors for Qibla compass (Universal rotation vector + geomagnetic vector + accelerometer/magnetometer fallback)
+    private var sensorManager: SensorManager? = null
+    private var rotationVectorSensor: Sensor? = null
+    private var geomagneticVectorSensor: Sensor? = null
+    private var accelerometer: Sensor? = null
+    private var magnetometer: Sensor? = null
+
+    private val gravityValues = FloatArray(3)
+    private val geomagneticValues = FloatArray(3)
+    private var hasGravity = false
+    private var hasGeomagnetic = false
+
+    private val rotationMatrix = FloatArray(9)
+    private val remappedMatrix = FloatArray(9)
+    private val orientationAngles = FloatArray(3)
+    private var currentAzimuth = 0f
+    private var smoothedAzimuth = 0f
+    private var lastHapticAlignTime = 0L
+    private var isQiblaAlignedState = false
+    private var cachedQiblaBearing = 0f
+
+    // Sensor health & watchdog
+    private var isCompassListening = false
+    private var lastSensorEventTime = 0L
+    private var lastVectorEventTime = 0L
+    private var lastRawAzimuth = -1f
+    private var consecutiveIdenticalAzimuthCount = 0
+    private var isCompassAccuracyUnreliable = false
+
+    private val sensorWatchdogHandler = Handler(Looper.getMainLooper())
+    private val sensorWatchdogRunnable = object : Runnable {
+        override fun run() {
+            if (currentScreen == Screen.QIBLA && isCompassListening) {
+                checkAndHealSensors()
+                sensorWatchdogHandler.postDelayed(this, 1200L)
+            }
+        }
+    }
+
+    // 1-second UI updater ticker
+    private val tickerHandler = Handler(Looper.getMainLooper())
+    private val tickerRunnable = object : Runnable {
+        override fun run() {
+            updatePrayerTimesLive()
+            tickerHandler.postDelayed(this, 1000L)
+        }
+    }
+
+    private val timeFormat = SimpleDateFormat("h:mm a", Locale.US)
+    private val previewFormat = SimpleDateFormat("h:mm", Locale.US)
+
+    private var lastStatusBarInsetTop = 0
+    private var lastNavBarInsetBottom = 0
+
+    // Notification permission launcher
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            prefs.prayerRemindersEnabled = true
+            timesBinding?.btnHeroBell?.alpha = 1.0f
+            PrayerAlarmScheduler.scheduleNextPrayerAlarms(this)
+            vibrate(40L)
+            Toast.makeText(this, "Silent prayer notifications enabled", Toast.LENGTH_SHORT).show()
+        } else {
+            prefs.prayerRemindersEnabled = false
+            timesBinding?.btnHeroBell?.alpha = 0.4f
+            PrayerAlarmScheduler.cancelAllAlarms(this)
+            Toast.makeText(this, "Notification permission required for status bar reminders", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // Location permissions launcher
+    private val locationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        val fineGranted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] ?: false
+        val coarseGranted = permissions[Manifest.permission.ACCESS_COARSE_LOCATION] ?: false
+
+        if (fineGranted || coarseGranted) {
+            prefs.useCurrentLocation = true
+            locBinding?.switchCurrentLocation?.isChecked = true
+            fetchAndApplyCurrentLocation()
+            vibrate(40L)
+        } else {
+            prefs.useCurrentLocation = false
+            locBinding?.switchCurrentLocation?.isChecked = false
+            Toast.makeText(this, "Location permission needed to detect local prayer times", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Pitch dark AMOLED edge-to-edge system bars
+        prefs = PrayerPreferences(this)
+
+        // Apply appearance theme mode (Light, Dark, or System Auto)
+        when (prefs.appearanceMode) {
+            "Light" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
+            "Dark" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+            else -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+        }
+
+        // Configure edge-to-edge full screen window decor with dynamic theme matching
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        val isNightMode = when (prefs.appearanceMode) {
+            "Dark" -> true
+            "Light" -> false
+            else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        }
+        val bgDarkColor = ContextCompat.getColor(this, R.color.bg_dark)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
-        window.decorView.setBackgroundColor(Color.parseColor("#0A0A0B"))
+        window.decorView.setBackgroundColor(bgDarkColor)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
 
         val insetsController = WindowInsetsControllerCompat(window, window.decorView)
-        insetsController.isAppearanceLightStatusBars = false
-        insetsController.isAppearanceLightNavigationBars = false
+        insetsController.isAppearanceLightStatusBars = !isNightMode
+        insetsController.isAppearanceLightNavigationBars = !isNightMode
 
-        // Keep screen on if requested
-        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
 
-        webView = WebView(this).apply {
-            setBackgroundColor(Color.parseColor("#0A0A0B"))
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        setupWindowInsets()
+
+        // Create silent status bar / lockscreen notification channels
+        PrayerNotificationManager.createChannels(this)
+
+        // Request initial GPS update if location permission is already available
+        val hasFine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (prefs.useCurrentLocation && (hasFine || hasCoarse)) {
+            fetchAndApplyCurrentLocation()
         }
-        setContentView(webView)
 
-        assetLoader = WebViewAssetLoader.Builder()
-            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
-            .build()
+        setupSensors()
+        setupBottomNavigation()
+        setupBackHandler()
 
-        setupWebViewSettings()
-        setupClients()
+        // Always show Times page whenever the app is opened fresh.
+        // Only restore a non-Times screen if the activity is being recreated during an active session (e.g. theme toggle).
+        val initialScreen = if (savedInstanceState != null) {
+            try {
+                Screen.valueOf(savedInstanceState.getString("KEY_SAVED_SCREEN", Screen.TIMES.name))
+            } catch (_: Exception) {
+                Screen.TIMES
+            }
+        } else {
+            Screen.TIMES
+        }
 
-        webView.addJavascriptInterface(AndroidBridge(this), "AndroidBridge")
+        when (initialScreen) {
+            Screen.TIMES -> binding.bottomNavigation.selectedItemId = R.id.nav_times
+            Screen.QIBLA -> binding.bottomNavigation.selectedItemId = R.id.nav_qibla
+            Screen.CALENDAR -> binding.bottomNavigation.selectedItemId = R.id.nav_calendar
+            Screen.SETTINGS, Screen.SUB_CALCULATION, Screen.SUB_LOCATION -> binding.bottomNavigation.selectedItemId = R.id.nav_settings
+        }
+        showScreen(initialScreen)
 
-        // Load the local interactive app
-        webView.loadUrl("https://appassets.androidplatform.net/assets/index.html")
+        if (savedInstanceState == null) {
+            binding.splashOverlay.setThemeMode(isNightMode)
+            binding.splashOverlay.startAnimation()
+            binding.splashOverlay.dismissSplash {
+                // Splash intro complete
+            }
+        } else {
+            binding.splashOverlay.visibility = View.GONE
+        }
+    }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("KEY_SAVED_SCREEN", currentScreen.name)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        // Whenever the app is opened or brought to foreground via launcher icon, show Times page
+        if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+            binding.bottomNavigation.selectedItemId = R.id.nav_times
+            showScreen(Screen.TIMES)
+        }
+    }
+
+    private fun setupWindowInsets() {
+        val resId = resources.getIdentifier("status_bar_height", "dimen", "android")
+        val fallbackStatusHeight = if (resId > 0) resources.getDimensionPixelSize(resId) else (28 * resources.displayMetrics.density).toInt()
+        lastStatusBarInsetTop = fallbackStatusHeight
+        binding.fragmentContainer.updatePadding(top = lastStatusBarInsetTop)
+
+        ViewCompat.setOnApplyWindowInsetsListener(binding.mainRoot) { _, windowInsets ->
+            val statusBarInsets = windowInsets.getInsets(WindowInsetsCompat.Type.statusBars())
+            val navBarInsets = windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars())
+
+            if (statusBarInsets.top > 0) {
+                lastStatusBarInsetTop = statusBarInsets.top
+            }
+            lastNavBarInsetBottom = navBarInsets.bottom
+
+            binding.fragmentContainer.updatePadding(top = lastStatusBarInsetTop)
+
+            val baseNavHeight = (56 * resources.displayMetrics.density).toInt()
+            binding.bottomNavigation.layoutParams.height = baseNavHeight + lastNavBarInsetBottom
+            binding.bottomNavigation.updatePadding(bottom = lastNavBarInsetBottom)
+
+            updateContainerBottomPadding()
+            windowInsets
+        }
+        ViewCompat.requestApplyInsets(binding.mainRoot)
+    }
+
+    private fun updateContainerBottomPadding() {
+        if (currentScreen == Screen.SUB_CALCULATION || currentScreen == Screen.SUB_LOCATION) {
+            binding.fragmentContainer.updatePadding(bottom = lastNavBarInsetBottom)
+        } else {
+            binding.fragmentContainer.updatePadding(bottom = 0)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        tickerHandler.post(tickerRunnable)
+        if (currentScreen == Screen.QIBLA) {
+            startCompassSensors()
+        }
+        if (prefs.prayerRemindersEnabled) {
+            PrayerAlarmScheduler.scheduleNextPrayerAlarms(this)
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        tickerHandler.removeCallbacks(tickerRunnable)
+        stopCompassSensors()
+    }
+
+    private fun startCompassSensors() {
+        if (isCompassListening) return
+        isCompassListening = true
+        lastSensorEventTime = SystemClock.elapsedRealtime()
+        lastVectorEventTime = 0L
+        lastRawAzimuth = -1f
+        consecutiveIdenticalAzimuthCount = 0
+
+        // 1. Register rotation vector sensors (best precision & fusion)
+        var vectorRegistered = false
+        rotationVectorSensor?.let {
+            if (sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) == true) {
+                vectorRegistered = true
+            }
+        }
+        if (!vectorRegistered) {
+            geomagneticVectorSensor?.let {
+                if (sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) == true) {
+                    vectorRegistered = true
+                }
+            }
+        }
+
+        // 2. ALWAYS register physical accelerometer & magnetometer as hot-standby fallback
+        accelerometer?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+        magnetometer?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+
+        // 3. Start sensor watchdog to detect any HAL freezes or event dropouts
+        sensorWatchdogHandler.removeCallbacks(sensorWatchdogRunnable)
+        sensorWatchdogHandler.postDelayed(sensorWatchdogRunnable, 1200L)
+    }
+
+    private fun stopCompassSensors() {
+        if (!isCompassListening) return
+        isCompassListening = false
+        sensorWatchdogHandler.removeCallbacks(sensorWatchdogRunnable)
+        sensorManager?.unregisterListener(this)
+        hasGravity = false
+        hasGeomagnetic = false
+    }
+
+    private fun checkAndHealSensors() {
+        val now = SystemClock.elapsedRealtime()
+        val timeSinceLastEvent = now - lastSensorEventTime
+        // If no events arrived for >1400ms or values are frozen for >60 samples while phone is held
+        if (timeSinceLastEvent > 1400L || consecutiveIdenticalAzimuthCount > 60) {
+            consecutiveIdenticalAzimuthCount = 0
+            restartCompassSensors()
+        }
+    }
+
+    private fun restartCompassSensors() {
+        stopCompassSensors()
+        smoothedAzimuth = 0f
+        startCompassSensors()
+        qiblaBinding?.compassView?.resetCompassPhysics()
+    }
+
+    private fun setupSensors() {
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        rotationVectorSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        geomagneticVectorSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
+        accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        magnetometer = sensorManager?.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
+    }
+
+    private fun setupBottomNavigation() {
+        binding.bottomNavigation.setOnItemSelectedListener { item ->
+            when (item.itemId) {
+                R.id.nav_times -> {
+                    showScreen(Screen.TIMES)
+                    true
+                }
+                R.id.nav_qibla -> {
+                    showScreen(Screen.QIBLA)
+                    true
+                }
+                R.id.nav_calendar -> {
+                    showScreen(Screen.CALENDAR)
+                    true
+                }
+                R.id.nav_settings -> {
+                    showScreen(Screen.SETTINGS)
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun setupBackHandler() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (webView.canGoBack()) {
-                    webView.goBack()
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
+                when (currentScreen) {
+                    Screen.SUB_CALCULATION, Screen.SUB_LOCATION -> {
+                        navigateBackFromSubscreen()
+                    }
+                    Screen.QIBLA, Screen.CALENDAR, Screen.SETTINGS -> {
+                        binding.bottomNavigation.selectedItemId = R.id.nav_times
+                        showScreen(Screen.TIMES)
+                    }
+                    Screen.TIMES -> {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
                 }
             }
         })
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun setupWebViewSettings() {
-        webView.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            databaseEnabled = true
-            mediaPlaybackRequiresUserGesture = false
-            allowFileAccess = false
-            allowContentAccess = false
-            useWideViewPort = true
-            loadWithOverviewMode = true
-            builtInZoomControls = false
-            displayZoomControls = false
-            setSupportZoom(false)
-            cacheMode = WebSettings.LOAD_DEFAULT
+    private fun navigateBackFromSubscreen() {
+        IosHaptics.selectionTick(this)
+        val currentView = binding.fragmentContainer.getChildAt(0)
+        if (currentView != null) {
+            IosAnimationHelper.slideOutToRight(currentView) {
+                showScreen(previousScreen)
+            }
+        } else {
+            showScreen(previousScreen)
         }
     }
 
-    private fun setupClients() {
-        webView.webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(
-                view: WebView,
-                request: WebResourceRequest
-            ): WebResourceResponse? {
-                return assetLoader.shouldInterceptRequest(request.url)
-            }
+    private fun showScreen(screen: Screen) {
+        if (currentScreen != screen) {
+            previousScreen = currentScreen
+        }
+        currentScreen = screen
+        updateContainerBottomPadding()
+        binding.fragmentContainer.removeAllViews()
+
+        // Battery optimization: Scope sensors strictly to Qibla screen
+        if (screen == Screen.QIBLA) {
+            startCompassSensors()
+        } else {
+            stopCompassSensors()
         }
 
-        webView.webChromeClient = object : WebChromeClient() {
-            override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
-                return true
+        when (screen) {
+            Screen.TIMES -> {
+                binding.bottomNavigation.visibility = View.VISIBLE
+                binding.navDivider.visibility = View.VISIBLE
+                if (timesBinding == null) {
+                    timesBinding = FragmentTimesBinding.inflate(layoutInflater, binding.fragmentContainer, false)
+                    setupTimesView(timesBinding!!)
+                }
+                binding.fragmentContainer.addView(timesBinding!!.root)
+                IosAnimationHelper.tabCrossfade(timesBinding!!.root)
+                updatePrayerTimesLive()
+            }
+            Screen.QIBLA -> {
+                binding.bottomNavigation.visibility = View.VISIBLE
+                binding.navDivider.visibility = View.VISIBLE
+                if (qiblaBinding == null) {
+                    qiblaBinding = FragmentQiblaBinding.inflate(layoutInflater, binding.fragmentContainer, false)
+                    setupQiblaView(qiblaBinding!!)
+                }
+                binding.fragmentContainer.addView(qiblaBinding!!.root)
+                IosAnimationHelper.tabCrossfade(qiblaBinding!!.root)
+                updateQiblaView(qiblaBinding!!)
+                // Trigger smooth circling calibration animation on entering Qibla
+                qiblaBinding?.compassView?.playCalibrationSpinAnimation()
+            }
+            Screen.CALENDAR -> {
+                binding.bottomNavigation.visibility = View.VISIBLE
+                binding.navDivider.visibility = View.VISIBLE
+                if (calendarBinding == null) {
+                    calendarBinding = FragmentCalendarBinding.inflate(layoutInflater, binding.fragmentContainer, false)
+                    setupCalendarView(calendarBinding!!)
+                }
+                binding.fragmentContainer.addView(calendarBinding!!.root)
+                IosAnimationHelper.tabCrossfade(calendarBinding!!.root)
+                setupCalendarView(calendarBinding!!)
+            }
+            Screen.SETTINGS -> {
+                binding.bottomNavigation.visibility = View.VISIBLE
+                binding.navDivider.visibility = View.VISIBLE
+                if (settingsBinding == null) {
+                    settingsBinding = FragmentSettingsBinding.inflate(layoutInflater, binding.fragmentContainer, false)
+                    setupSettingsView(settingsBinding!!)
+                }
+                binding.fragmentContainer.addView(settingsBinding!!.root)
+                IosAnimationHelper.tabCrossfade(settingsBinding!!.root)
+                setupSettingsView(settingsBinding!!)
+            }
+            Screen.SUB_CALCULATION -> {
+                binding.bottomNavigation.visibility = View.GONE
+                binding.navDivider.visibility = View.GONE
+                if (calcBinding == null) {
+                    calcBinding = FragmentCalculationBinding.inflate(layoutInflater, binding.fragmentContainer, false)
+                }
+                binding.fragmentContainer.addView(calcBinding!!.root)
+                IosAnimationHelper.slideInFromRight(calcBinding!!.root)
+                setupCalculationView(calcBinding!!)
+            }
+            Screen.SUB_LOCATION -> {
+                binding.bottomNavigation.visibility = View.GONE
+                binding.navDivider.visibility = View.GONE
+                if (locBinding == null) {
+                    locBinding = FragmentLocationBinding.inflate(layoutInflater, binding.fragmentContainer, false)
+                }
+                binding.fragmentContainer.addView(locBinding!!.root)
+                IosAnimationHelper.slideInFromRight(locBinding!!.root)
+                setupLocationView(locBinding!!)
             }
         }
     }
 
-    class AndroidBridge(private val context: Context) {
-        @JavascriptInterface
-        fun updateWidget(
-            currentPrayer: String,
-            currentArabic: String,
-            currentTime: String,
-            nextPrayerInfo: String,
-            cityName: String,
-            qiblaInfo: String
-        ) {
-            val prefs = context.getSharedPreferences("azan_widget_prefs", Context.MODE_PRIVATE)
-            prefs.edit()
-                .putString("current_prayer", currentPrayer)
-                .putString("current_arabic", currentArabic)
-                .putString("current_time", currentTime)
-                .putString("next_prayer_info", nextPrayerInfo)
-                .putString("city_name", cityName)
-                .putString("qibla_info", qiblaInfo)
-                .apply()
-
-            AzanWidgetProvider.updateAllWidgets(context)
+    // ==========================================
+    // 1. TIMES SCREEN (Screen 1)
+    // ==========================================
+    private fun setupTimesView(tb: FragmentTimesBinding) {
+        IosAnimationHelper.attachSpringPress(tb.headerLocationClick, targetScale = 0.96f) {
+            showScreen(Screen.SUB_LOCATION)
         }
 
-        @JavascriptInterface
-        fun vibrate(durationMs: Long) {
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val vibratorManager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-                    vibratorManager?.defaultVibrator?.vibrate(
-                        VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE)
-                    )
-                } else {
-                    @Suppress("DEPRECATION")
-                    val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        vibrator?.vibrate(VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE))
-                    } else {
-                        @Suppress("DEPRECATION")
-                        vibrator?.vibrate(durationMs)
+        IosAnimationHelper.attachSpringPress(tb.badgeMethodClick, targetScale = 0.94f) {
+            showScreen(Screen.SUB_CALCULATION)
+        }
+
+        IosAnimationHelper.attachSpringPress(tb.cardQiblaClick, targetScale = 0.97f) {
+            binding.bottomNavigation.selectedItemId = R.id.nav_qibla
+            showScreen(Screen.QIBLA)
+        }
+
+        // Silent Notification quick toggle via Hero Bell
+        tb.btnHeroBell.setOnClickListener {
+            IosHaptics.selectionTick(this)
+            val newState = !prefs.prayerRemindersEnabled
+            if (newState) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        return@setOnClickListener
                     }
                 }
-            } catch (_: Exception) {}
+                prefs.prayerRemindersEnabled = true
+                PrayerAlarmScheduler.scheduleNextPrayerAlarms(this)
+                Toast.makeText(this, "Silent prayer notifications enabled", Toast.LENGTH_SHORT).show()
+            } else {
+                prefs.prayerRemindersEnabled = false
+                PrayerAlarmScheduler.cancelAllAlarms(this)
+                Toast.makeText(this, "Prayer notifications disabled", Toast.LENGTH_SHORT).show()
+            }
+            tb.btnHeroBell.alpha = if (prefs.prayerRemindersEnabled) 1.0f else 0.4f
         }
 
-        @JavascriptInterface
-        fun playNotificationSound() {
-            try {
-                val notificationUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                val ringtone = RingtoneManager.getRingtone(context, notificationUri)
-                ringtone?.play()
-            } catch (_: Exception) {}
+        // Prayer times are informative rows (strictly non-clickable)
+        listOf(
+            tb.rowFajr, tb.rowSunrise, tb.rowDhuhr, tb.rowAsr, tb.rowMaghrib, tb.rowIsha,
+            tb.ivBellFajr, tb.ivBellDhuhr, tb.ivBellAsr, tb.ivBellMaghrib, tb.ivBellIsha
+        ).forEach { v ->
+            v.isClickable = false
+            v.isFocusable = false
+            v.setOnClickListener(null)
+            v.setOnTouchListener(null)
         }
+    }
+
+    private var lastReportedPrayer: String? = null
+
+    private fun updatePrayerTimesLive() {
+        val city = prefs.getCityLocation()
+        val schedule = AstronomicalCalculator.calculate(
+            coordinates = city.coordinates,
+            date = Date(),
+            authority = prefs.authority,
+            madhab = prefs.madhab,
+            adjustmentsMinutes = prefs.getAllAdjustments()
+        )
+
+        // Haptic feedback on natural live prayer transition
+        if (lastReportedPrayer != null && lastReportedPrayer != schedule.currentPrayer) {
+            IosHaptics.successFeedback(this)
+        }
+        lastReportedPrayer = schedule.currentPrayer
+
+        // Update home screen widget store (throttled to minute / prayer / location shifts)
+        updateWidgetPreferences(schedule, city.name)
+
+        val tb = timesBinding ?: return
+
+        tb.tvCityName.text = city.name
+        tb.btnHeroBell.alpha = if (prefs.prayerRemindersEnabled) 1.0f else 0.4f
+        val sdfDate = SimpleDateFormat("EEE, MMMM d, yyyy", Locale.US)
+        tb.tvDateHijri.text = "${sdfDate.format(Date())} · ${schedule.hijriDateString}"
+        tb.tvMethodBadge.text = prefs.authority.name
+
+        // Hero Card - Current Prayer Focus
+        tb.heroSkyView.currentPrayer = schedule.currentPrayer
+        tb.tvHeroEnglish.text = schedule.currentPrayer.uppercase(Locale.US)
+        tb.tvHeroArabic.text = getArabicName(schedule.currentPrayer)
+
+        // Show Current Prayer Start Time (e.g. 3:10 PM for Asr)
+        val currentPrayerTime = formatPrayerDate(getPrayerDate(schedule, schedule.currentPrayer))
+        tb.tvHeroTime.text = currentPrayerTime
+
+        // Time remaining in current prayer period
+        val hoursRemaining = schedule.timeRemainingMillis / (3600 * 1000L)
+        val minsRemaining = (schedule.timeRemainingMillis % (3600 * 1000L)) / (60 * 1000L)
+        val countdownText = if (hoursRemaining > 0) "${hoursRemaining}h ${minsRemaining}m left" else "${minsRemaining}m left"
+        tb.tvHeroCountdown.text = countdownText
+
+        // MD3 Linear Progress Indicator (smooth animated progress)
+        tb.progressHero.setProgressCompat(schedule.progressPercent, true)
+
+        // Target end time
+        val nextPrayerTime = formatPrayerDate(getPrayerDate(schedule, schedule.nextPrayer))
+        tb.tvHeroSince.text = "Ends at $nextPrayerTime"
+
+        // Prayer Timetable
+        tb.tvTimeFajr.text = formatPrayerDate(schedule.fajr)
+        tb.tvTimeSunrise.text = formatPrayerDate(schedule.sunrise)
+        tb.tvTimeDhuhr.text = formatPrayerDate(schedule.dhuhr)
+        tb.tvTimeAsr.text = formatPrayerDate(schedule.asr)
+        tb.tvTimeMaghrib.text = formatPrayerDate(schedule.maghrib)
+        tb.tvTimeIsha.text = formatPrayerDate(schedule.isha)
+
+        // Highlight the currently active prayer period matching user's current local time
+        highlightActiveRow(tb, schedule.currentPrayer)
+
+        // Qibla Card
+        tb.tvQiblaBearing.text = schedule.qiblaCardinal
+    }
+
+    private fun highlightActiveRow(tb: FragmentTimesBinding, current: String) {
+        data class PrayerRowViews(
+            val key: String,
+            val row: View,
+            val dot: View,
+            val nameTv: TextView,
+            val arabicTv: TextView,
+            val timeTv: TextView,
+            val bellIv: ImageView?
+        )
+
+        val rows = listOf(
+            PrayerRowViews("fajr", tb.rowFajr, tb.dotFajr, tb.tvNameFajr, tb.tvArabicFajr, tb.tvTimeFajr, tb.ivBellFajr),
+            PrayerRowViews("sunrise", tb.rowSunrise, tb.dotSunrise, tb.tvNameSunrise, tb.tvArabicSunrise, tb.tvTimeSunrise, null),
+            PrayerRowViews("dhuhr", tb.rowDhuhr, tb.dotDhuhr, tb.tvNameDhuhr, tb.tvArabicDhuhr, tb.tvTimeDhuhr, tb.ivBellDhuhr),
+            PrayerRowViews("asr", tb.rowAsr, tb.dotAsr, tb.tvNameAsr, tb.tvArabicAsr, tb.tvTimeAsr, tb.ivBellAsr),
+            PrayerRowViews("maghrib", tb.rowMaghrib, tb.dotMaghrib, tb.tvNameMaghrib, tb.tvArabicMaghrib, tb.tvTimeMaghrib, tb.ivBellMaghrib),
+            PrayerRowViews("isha", tb.rowIsha, tb.dotIsha, tb.tvNameIsha, tb.tvArabicIsha, tb.tvTimeIsha, tb.ivBellIsha)
+        )
+
+        val isNightMode = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val activeTextColor = if (isNightMode) Color.WHITE else ContextCompat.getColor(this, R.color.text_white)
+        val activeArabicColor = if (isNightMode) Color.parseColor("#BAE6FD") else ContextCompat.getColor(this, R.color.accent_blue)
+        val activeBellColor = ContextCompat.getColor(this, R.color.accent_blue)
+
+        // High-visibility, crisp legible grey/silver (replaces dim #636366 with 10.8:1 contrast)
+        val inactiveNameColor = if (isNightMode) Color.parseColor("#E2E8F0") else Color.parseColor("#334155")
+        val inactiveTimeColor = if (isNightMode) Color.parseColor("#F1F5F9") else Color.parseColor("#1E293B")
+        val inactiveArabicColor = if (isNightMode) Color.parseColor("#94A3B8") else Color.parseColor("#64748B")
+        val inactiveBellColor = if (isNightMode) Color.parseColor("#64748B") else Color.parseColor("#94A3B8")
+
+        for (item in rows) {
+            val isActive = item.key.equals(current, ignoreCase = true)
+            if (isActive) {
+                item.row.setBackgroundResource(R.drawable.bg_active_row)
+                item.dot.visibility = View.VISIBLE
+                item.dot.backgroundTintList = ColorStateList.valueOf(activeBellColor)
+                item.nameTv.setTextColor(activeTextColor)
+                item.nameTv.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                item.timeTv.setTextColor(activeTextColor)
+                item.timeTv.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                item.arabicTv.setTextColor(activeArabicColor)
+                item.bellIv?.setColorFilter(activeBellColor)
+            } else {
+                item.row.background = null
+                item.dot.visibility = View.INVISIBLE
+                item.nameTv.setTextColor(inactiveNameColor)
+                item.nameTv.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                item.timeTv.setTextColor(inactiveTimeColor)
+                item.timeTv.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                item.arabicTv.setTextColor(inactiveArabicColor)
+                item.bellIv?.setColorFilter(inactiveBellColor)
+            }
+        }
+    }
+
+    // ==========================================
+    // 2. CALCULATION METHOD SCREEN (Screen 2)
+    // ==========================================
+    private fun setupCalculationView(cb: FragmentCalculationBinding) {
+        IosAnimationHelper.attachSpringPress(cb.btnCalcBack, targetScale = 0.90f) {
+            navigateBackFromSubscreen()
+        }
+
+        updateCalculationPreview(cb)
+        populateCalculationAuthorities(cb)
+        setupAsrToggle(cb)
+    }
+
+    private fun updateCalculationPreview(cb: FragmentCalculationBinding) {
+        val city = prefs.getCityLocation()
+        val schedule = AstronomicalCalculator.calculate(
+            coordinates = city.coordinates,
+            date = Date(),
+            authority = prefs.authority,
+            madhab = prefs.madhab,
+            adjustmentsMinutes = prefs.getAllAdjustments()
+        )
+
+        cb.tvCalcPreviewCity.text = "${prefs.authority.name} Preview (${city.name})"
+        cb.tvCalcPreviewFajr.text = previewFormat.format(schedule.fajr)
+        cb.tvCalcPreviewDhuhr.text = previewFormat.format(schedule.dhuhr)
+        cb.tvCalcPreviewAsr.text = previewFormat.format(schedule.asr)
+        cb.tvCalcPreviewMaghrib.text = previewFormat.format(schedule.maghrib)
+        cb.tvCalcPreviewIsha.text = previewFormat.format(schedule.isha)
+    }
+
+    private fun populateCalculationAuthorities(cb: FragmentCalculationBinding) {
+        cb.containerMethodRows.removeAllViews()
+
+        val authorities = CalculationAuthority.values()
+        for (i in authorities.indices) {
+            val auth = authorities[i]
+            val rowBinding = ItemMethodRowBinding.inflate(layoutInflater, cb.containerMethodRows, false)
+
+            rowBinding.tvMethodTitle.text = auth.name
+            rowBinding.tvMethodDesc.text = auth.description
+
+            val isSelected = auth == prefs.authority
+            rowBinding.ivMethodCheck.visibility = if (isSelected) View.VISIBLE else View.GONE
+            rowBinding.dividerMethod.visibility = if (i == authorities.size - 1) View.GONE else View.VISIBLE
+
+            IosAnimationHelper.attachSpringPress(rowBinding.rowMethodClick, targetScale = 0.98f) {
+                IosHaptics.selectionTick(this)
+                prefs.authority = auth
+                populateCalculationAuthorities(cb)
+                updateCalculationPreview(cb)
+                updatePrayerTimesLive()
+                if (prefs.prayerRemindersEnabled) {
+                    PrayerAlarmScheduler.scheduleNextPrayerAlarms(this)
+                }
+            }
+
+            cb.containerMethodRows.addView(rowBinding.root)
+        }
+    }
+
+    private fun setupAsrToggle(cb: FragmentCalculationBinding) {
+        val isHanafi = prefs.madhab == Madhab.HANAFI
+        updateAsrToggleUI(cb, isHanafi)
+
+        cb.btnAsrStandard.setOnClickListener {
+            IosHaptics.selectionTick(this)
+            prefs.madhab = Madhab.STANDARD
+            updateAsrToggleUI(cb, false)
+            updateCalculationPreview(cb)
+            updatePrayerTimesLive()
+            if (prefs.prayerRemindersEnabled) {
+                PrayerAlarmScheduler.scheduleNextPrayerAlarms(this)
+            }
+        }
+
+        cb.btnAsrHanafi.setOnClickListener {
+            IosHaptics.selectionTick(this)
+            prefs.madhab = Madhab.HANAFI
+            updateAsrToggleUI(cb, true)
+            updateCalculationPreview(cb)
+            updatePrayerTimesLive()
+            if (prefs.prayerRemindersEnabled) {
+                PrayerAlarmScheduler.scheduleNextPrayerAlarms(this)
+            }
+        }
+    }
+
+    private fun updateAsrToggleUI(cb: FragmentCalculationBinding, isHanafi: Boolean) {
+        val isNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val activeBg = ContextCompat.getColor(this, if (isNight) R.color.pill_active else R.color.card_dark)
+        val activeTextColor = ContextCompat.getColor(this, R.color.text_white)
+        val inactiveTextColor = ContextCompat.getColor(this, R.color.text_secondary)
+
+        if (isHanafi) {
+            cb.btnAsrStandard.setBackgroundColor(Color.TRANSPARENT)
+            cb.btnAsrStandard.setTextColor(inactiveTextColor)
+
+            cb.btnAsrHanafi.setBackgroundResource(R.drawable.bg_pill_button)
+            cb.btnAsrHanafi.setBackgroundColor(activeBg)
+            cb.btnAsrHanafi.setTextColor(activeTextColor)
+
+            cb.tvAsrExplanation.text = "Shadow length equals 2× the object (Hanafi school)."
+        } else {
+            cb.btnAsrStandard.setBackgroundResource(R.drawable.bg_pill_button)
+            cb.btnAsrStandard.setBackgroundColor(activeBg)
+            cb.btnAsrStandard.setTextColor(activeTextColor)
+
+            cb.btnAsrHanafi.setBackgroundColor(Color.TRANSPARENT)
+            cb.btnAsrHanafi.setTextColor(inactiveTextColor)
+
+            cb.tvAsrExplanation.text = "Shadow length equals 1× the object (Shafi'i, Maliki, Hanbali)."
+        }
+    }
+
+    // ==========================================
+    // 3. LOCATION SCREEN (Screen 3)
+    // ==========================================
+    private var locationSearchRunnable: Runnable? = null
+    private val locationSearchHandler = Handler(Looper.getMainLooper())
+
+    private fun setupLocationView(lb: FragmentLocationBinding) {
+        IosAnimationHelper.attachSpringPress(lb.btnLocBack, targetScale = 0.90f) {
+            hideKeyboard(lb.etSearchLocation)
+            navigateBackFromSubscreen()
+        }
+
+        val hasFine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasLocationPerm = hasFine || hasCoarse
+
+        lb.switchCurrentLocation.setOnCheckedChangeListener(null)
+        lb.switchCurrentLocation.isChecked = prefs.useCurrentLocation && hasLocationPerm
+
+        lb.switchCurrentLocation.setOnCheckedChangeListener { _, isChecked ->
+            vibrate(30L)
+            if (isChecked) {
+                val fineGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                val coarseGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+                if (!fineGranted && !coarseGranted) {
+                    lb.switchCurrentLocation.isChecked = false
+                    locationPermissionLauncher.launch(
+                        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                    )
+                    return@setOnCheckedChangeListener
+                }
+
+                prefs.useCurrentLocation = true
+                fetchAndApplyCurrentLocation()
+            } else {
+                prefs.useCurrentLocation = false
+                populateSavedLocations(lb)
+            }
+        }
+
+        // Real-time location search listener
+        lb.etSearchLocation.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val query = s?.toString()?.trim() ?: ""
+                lb.btnClearSearch.visibility = if (query.isNotEmpty()) View.VISIBLE else View.GONE
+
+                if (query.isEmpty()) {
+                    lb.pbSearchLoading.visibility = View.GONE
+                    lb.tvSavedLocationsHeader.text = "SAVED LOCATIONS"
+                    locationSearchRunnable?.let { locationSearchHandler.removeCallbacks(it) }
+                    populateSavedLocations(lb)
+                } else {
+                    lb.tvSavedLocationsHeader.text = "SEARCH RESULTS"
+                    // Instant offline search (0ms)
+                    val instantMatches = CityDatabase.searchOffline(query)
+                    renderSearchResults(lb, instantMatches)
+
+                    // Debounced live Geocoder search (300ms)
+                    locationSearchRunnable?.let { locationSearchHandler.removeCallbacks(it) }
+                    locationSearchRunnable = Runnable {
+                        lb.pbSearchLoading.visibility = View.VISIBLE
+                        CityDatabase.searchAsync(
+                            this@MainActivity,
+                            query,
+                            onInstantResults = { /* already rendered */ },
+                            onFinalResults = { finalMatches ->
+                                lb.pbSearchLoading.visibility = View.GONE
+                                renderSearchResults(lb, finalMatches)
+                            }
+                        )
+                    }
+                    locationSearchHandler.postDelayed(locationSearchRunnable!!, 300L)
+                }
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        lb.etSearchLocation.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
+                val query = lb.etSearchLocation.text.toString().trim()
+                if (query.isNotEmpty()) {
+                    lb.pbSearchLoading.visibility = View.VISIBLE
+                    CityDatabase.searchAsync(
+                        this@MainActivity,
+                        query,
+                        onInstantResults = { /* */ },
+                        onFinalResults = { finalMatches ->
+                            lb.pbSearchLoading.visibility = View.GONE
+                            renderSearchResults(lb, finalMatches)
+                            hideKeyboard(lb.etSearchLocation)
+                        }
+                    )
+                }
+                true
+            } else {
+                false
+            }
+        }
+
+        lb.btnClearSearch.setOnClickListener {
+            lb.etSearchLocation.setText("")
+            lb.etSearchLocation.clearFocus()
+            hideKeyboard(lb.etSearchLocation)
+        }
+
+        // Tap search bar container focuses input
+        lb.btnSearchLocation.setOnClickListener {
+            lb.etSearchLocation.requestFocus()
+            showKeyboard(lb.etSearchLocation)
+        }
+
+        updateSuggestedMethodCard(lb)
+        updateMapCard(lb)
+        populateSavedLocations(lb)
+    }
+
+    private fun updateMapCard(lb: FragmentLocationBinding) {
+        val city = prefs.getCityLocation()
+        val rawName = city.name.split(",")[0].trim()
+        lb.tvMapCityName.text = rawName.uppercase(Locale.US)
+        lb.tvMapCountry.text = city.country.uppercase(Locale.US)
+
+        val lat = city.coordinates.latitude
+        val lng = city.coordinates.longitude
+        val latDir = if (lat >= 0) "N" else "S"
+        val lngDir = if (lng >= 0) "E" else "W"
+        lb.tvMapCoords.text = String.format(Locale.US, "%.4f° %s / %.4f° %s", abs(lat), latDir, abs(lng), lngDir)
+
+        lb.mapArtView.setLocation(lat, lng, rawName)
+    }
+
+    private fun fetchAndApplyCurrentLocation() {
+        try {
+            val locationManager = getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
+            val fineGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val coarseGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+            if (!fineGranted && !coarseGranted) return
+
+            val location = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                ?: locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+
+            if (location != null) {
+                val userLat = location.latitude
+                val userLng = location.longitude
+
+                prefs.customLatitude = userLat
+                prefs.customLongitude = userLng
+
+                try {
+                    val geocoder = Geocoder(this, Locale.getDefault())
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        geocoder.getFromLocation(userLat, userLng, 1) { addresses ->
+                            if (addresses.isNotEmpty()) {
+                                val addr = addresses[0]
+                                val locality = addr.locality ?: addr.subAdminArea ?: addr.adminArea ?: "My Location"
+                                val country = addr.countryName ?: ""
+                                val countryCode = addr.countryCode
+                                runOnUiThread {
+                                    prefs.cityName = "$locality, $country"
+                                    prefs.authority = AstronomicalCalculator.getRecommendedAuthority(userLat, userLng, countryCode)
+                                    updatePrayerTimesLive()
+                                    locBinding?.let {
+                                        setupLocationView(it)
+                                        updateSuggestedMethodCard(it)
+                                    }
+                                    Toast.makeText(this@MainActivity, "Location: ${prefs.cityName}", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    } else {
+                        @Suppress("DEPRECATION")
+                        val addresses = geocoder.getFromLocation(userLat, userLng, 1)
+                        if (!addresses.isNullOrEmpty()) {
+                            val addr = addresses[0]
+                            val locality = addr.locality ?: addr.subAdminArea ?: addr.adminArea ?: "My Location"
+                            val country = addr.countryName ?: ""
+                            val countryCode = addr.countryCode
+                            prefs.cityName = "$locality, $country"
+                            prefs.authority = AstronomicalCalculator.getRecommendedAuthority(userLat, userLng, countryCode)
+                        } else {
+                            prefs.cityName = "${String.format(Locale.US, "%.2f°", userLat)}, ${String.format(Locale.US, "%.2f°", userLng)}"
+                            prefs.authority = AstronomicalCalculator.getRecommendedAuthority(userLat, userLng, null)
+                        }
+                        updatePrayerTimesLive()
+                        locBinding?.let {
+                            setupLocationView(it)
+                            updateSuggestedMethodCard(it)
+                        }
+                        Toast.makeText(this, "Location: ${prefs.cityName}", Toast.LENGTH_SHORT).show()
+                    }
+                } catch (_: Exception) {
+                    prefs.cityName = "${String.format(Locale.US, "%.2f°", userLat)}, ${String.format(Locale.US, "%.2f°", userLng)}"
+                    prefs.authority = AstronomicalCalculator.getRecommendedAuthority(userLat, userLng, null)
+                    updatePrayerTimesLive()
+                    locBinding?.let {
+                        setupLocationView(it)
+                        updateSuggestedMethodCard(it)
+                    }
+                }
+            } else {
+                Toast.makeText(this, "Turn on GPS for automatic location detection", Toast.LENGTH_SHORT).show()
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun updateSuggestedMethodCard(lb: FragmentLocationBinding) {
+        val city = prefs.getCityLocation()
+        lb.tvSuggestedMethodTitle.text = "Suggested method applied"
+        val lat = String.format(Locale.US, "%.2f° N", city.coordinates.latitude)
+        val lng = String.format(Locale.US, "%.2f° W", abs(city.coordinates.longitude))
+        lb.tvSuggestedMethodDesc.text = "${city.defaultAuthority.name} is recommended for ${city.name}. $lat, $lng"
+    }
+
+    // SAVED LOCATIONS: Only shows user-selected/saved locations (NO hardcoded presets!)
+    private fun populateSavedLocations(lb: FragmentLocationBinding) {
+        lb.containerSavedLocations.removeAllViews()
+
+        val savedCities = prefs.getSavedLocations()
+        if (savedCities.isEmpty()) {
+            val emptyTv = TextView(this).apply {
+                text = "No saved locations yet.\nType any city name or coordinates above to add it."
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+                textSize = 13f
+                gravity = android.view.Gravity.CENTER
+                setPadding(
+                    (16 * resources.displayMetrics.density).toInt(),
+                    (28 * resources.displayMetrics.density).toInt(),
+                    (16 * resources.displayMetrics.density).toInt(),
+                    (28 * resources.displayMetrics.density).toInt()
+                )
+            }
+            lb.containerSavedLocations.addView(emptyTv)
+            return
+        }
+
+        for (i in savedCities.indices) {
+            val city = savedCities[i]
+            val rowBinding = ItemLocationRowBinding.inflate(layoutInflater, lb.containerSavedLocations, false)
+            rowBinding.tvItemCityName.text = city.name
+            val lat = String.format(Locale.US, "%.4f°", city.coordinates.latitude)
+            val lng = String.format(Locale.US, "%.4f°", city.coordinates.longitude)
+            rowBinding.tvItemCitySub.text = "${city.country} · ${city.defaultAuthority.name} · $lat, $lng"
+
+            val isSelected = !prefs.useCurrentLocation && city.name.equals(prefs.cityName, ignoreCase = true)
+            rowBinding.ivLocationCheck.visibility = if (isSelected) View.VISIBLE else View.GONE
+            rowBinding.dividerLocation.visibility = if (i == savedCities.size - 1) View.GONE else View.VISIBLE
+
+            IosAnimationHelper.attachSpringPress(rowBinding.rowLocationClick, targetScale = 0.98f) {
+                IosHaptics.selectionTick(this@MainActivity)
+                applySelectedCity(lb, city)
+            }
+
+            rowBinding.rowLocationClick.setOnLongClickListener {
+                IosHaptics.mediumImpact(this@MainActivity)
+                prefs.removeSavedLocation(city.name)
+                populateSavedLocations(lb)
+                Toast.makeText(this@MainActivity, "Removed ${city.name}", Toast.LENGTH_SHORT).show()
+                true
+            }
+
+            lb.containerSavedLocations.addView(rowBinding.root)
+        }
+    }
+
+    private fun renderSearchResults(lb: FragmentLocationBinding, list: List<CityLocation>) {
+        lb.containerSavedLocations.removeAllViews()
+        if (list.isEmpty()) {
+            val noRes = TextView(this@MainActivity).apply {
+                text = "No matching location found.\nTry entering city name or coordinates (lat, lng)."
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+                textSize = 13f
+                gravity = android.view.Gravity.CENTER
+                setPadding(
+                    (16 * resources.displayMetrics.density).toInt(),
+                    (24 * resources.displayMetrics.density).toInt(),
+                    (16 * resources.displayMetrics.density).toInt(),
+                    (24 * resources.displayMetrics.density).toInt()
+                )
+            }
+            lb.containerSavedLocations.addView(noRes)
+            return
+        }
+
+        for (i in list.indices) {
+            val city = list[i]
+            val rowBinding = ItemLocationRowBinding.inflate(layoutInflater, lb.containerSavedLocations, false)
+            rowBinding.tvItemCityName.text = city.name
+            val lat = String.format(Locale.US, "%.4f°", city.coordinates.latitude)
+            val lng = String.format(Locale.US, "%.4f°", city.coordinates.longitude)
+            rowBinding.tvItemCitySub.text = "${city.country} · ${city.defaultAuthority.name} · $lat, $lng"
+
+            val isSelected = !prefs.useCurrentLocation && city.name.equals(prefs.cityName, ignoreCase = true)
+            rowBinding.ivLocationCheck.visibility = if (isSelected) View.VISIBLE else View.GONE
+            rowBinding.dividerLocation.visibility = if (i == list.size - 1) View.GONE else View.VISIBLE
+
+            IosAnimationHelper.attachSpringPress(rowBinding.rowLocationClick, targetScale = 0.98f) {
+                IosHaptics.selectionTick(this@MainActivity)
+                applySelectedCity(lb, city)
+            }
+
+            lb.containerSavedLocations.addView(rowBinding.root)
+        }
+    }
+
+    private fun applySelectedCity(lb: FragmentLocationBinding, city: CityLocation) {
+        prefs.addSavedLocation(city)
+        prefs.useCurrentLocation = false
+        lb.switchCurrentLocation.isChecked = false
+        prefs.cityName = city.name
+        prefs.customLatitude = city.coordinates.latitude
+        prefs.customLongitude = city.coordinates.longitude
+        prefs.authority = city.defaultAuthority
+
+        // Clear search input and restore saved locations view
+        lb.etSearchLocation.setText("")
+        lb.etSearchLocation.clearFocus()
+        hideKeyboard(lb.etSearchLocation)
+
+        populateSavedLocations(lb)
+        updateSuggestedMethodCard(lb)
+        updateMapCard(lb)
+        updatePrayerTimesLive()
+        if (prefs.prayerRemindersEnabled) {
+            PrayerAlarmScheduler.scheduleNextPrayerAlarms(this)
+        }
+        Toast.makeText(this, "Location set to ${city.name}", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun hideKeyboard(view: View) {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(view.windowToken, 0)
+    }
+
+    private fun showKeyboard(view: View) {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun showSearchLocationDialog(lb: FragmentLocationBinding) {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+        val textPrimary = ContextCompat.getColor(this, R.color.text_white)
+        val textSecondary = ContextCompat.getColor(this, R.color.text_secondary)
+        val pillBg = ContextCompat.getColor(this, R.color.pill_active)
+
+        val rootLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_card_squircle)
+            setPadding(
+                (18 * resources.displayMetrics.density).toInt(),
+                (20 * resources.displayMetrics.density).toInt(),
+                (18 * resources.displayMetrics.density).toInt(),
+                (20 * resources.displayMetrics.density).toInt()
+            )
+        }
+
+        val titleTv = TextView(this).apply {
+            text = "Search Locations"
+            textSize = 20f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(textPrimary)
+            setPadding(0, 0, 0, (12 * resources.displayMetrics.density).toInt())
+        }
+        rootLayout.addView(titleTv)
+
+        val searchInput = EditText(this).apply {
+            hint = "Search city or enter coordinates..."
+            setHintTextColor(textSecondary)
+            setTextColor(textPrimary)
+            textSize = 14f
+            setBackgroundResource(R.drawable.bg_pill_button)
+            backgroundTintList = ColorStateList.valueOf(pillBg)
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS
+            setPadding(
+                (14 * resources.displayMetrics.density).toInt(),
+                (10 * resources.displayMetrics.density).toInt(),
+                (14 * resources.displayMetrics.density).toInt(),
+                (10 * resources.displayMetrics.density).toInt()
+            )
+        }
+        rootLayout.addView(searchInput)
+
+        val resultsScroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (280 * resources.displayMetrics.density).toInt()
+            ).apply {
+                topMargin = (12 * resources.displayMetrics.density).toInt()
+            }
+        }
+
+        val resultsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        resultsScroll.addView(resultsContainer)
+        rootLayout.addView(resultsScroll)
+
+        fun renderDialogResults(list: List<CityLocation>) {
+            resultsContainer.removeAllViews()
+            if (list.isEmpty()) {
+                val noRes = TextView(this@MainActivity).apply {
+                    text = "No matching city found"
+                    setTextColor(textSecondary)
+                    textSize = 13f
+                    gravity = android.view.Gravity.CENTER
+                    setPadding(0, (24 * resources.displayMetrics.density).toInt(), 0, (24 * resources.displayMetrics.density).toInt())
+                }
+                resultsContainer.addView(noRes)
+                return
+            }
+
+            for (city in list) {
+                val row = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(
+                        (10 * resources.displayMetrics.density).toInt(),
+                        (10 * resources.displayMetrics.density).toInt(),
+                        (10 * resources.displayMetrics.density).toInt(),
+                        (10 * resources.displayMetrics.density).toInt()
+                    )
+                    isClickable = true
+                    isFocusable = true
+                }
+
+                val cityNameTv = TextView(this@MainActivity).apply {
+                    text = city.name
+                    textSize = 15f
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    setTextColor(textPrimary)
+                }
+                val citySubTv = TextView(this@MainActivity).apply {
+                    val lat = String.format(Locale.US, "%.2f°", city.coordinates.latitude)
+                    val lng = String.format(Locale.US, "%.2f°", city.coordinates.longitude)
+                    text = "${city.country} · ${city.defaultAuthority.name} · $lat, $lng"
+                    textSize = 12f
+                    setTextColor(textSecondary)
+                }
+                row.addView(cityNameTv)
+                row.addView(citySubTv)
+
+                IosAnimationHelper.attachSpringPress(row, targetScale = 0.97f) {
+                    IosHaptics.selectionTick(this@MainActivity)
+                    applySelectedCity(lb, city)
+                    dialog.dismiss()
+                }
+
+                resultsContainer.addView(row)
+
+                val div = View(this@MainActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        (1 * resources.displayMetrics.density).toInt()
+                    )
+                    setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.divider_line))
+                }
+                resultsContainer.addView(div)
+            }
+        }
+
+        renderDialogResults(CityDatabase.searchOffline(""))
+
+        var dialogSearchRunnable: Runnable? = null
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val query = s?.toString()?.trim() ?: ""
+                renderDialogResults(CityDatabase.searchOffline(query))
+
+                dialogSearchRunnable?.let { locationSearchHandler.removeCallbacks(it) }
+                if (query.isNotEmpty()) {
+                    dialogSearchRunnable = Runnable {
+                        CityDatabase.searchAsync(
+                            this@MainActivity,
+                            query,
+                            onInstantResults = { /* */ },
+                            onFinalResults = { finalMatches ->
+                                renderDialogResults(finalMatches)
+                            }
+                        )
+                    }
+                    locationSearchHandler.postDelayed(dialogSearchRunnable!!, 300L)
+                }
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        dialog.setContentView(rootLayout)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(
+                (resources.displayMetrics.widthPixels * 0.90).toInt(),
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        dialog.show()
+        searchInput.requestFocus()
+        showKeyboard(searchInput)
+    }
+
+    // ==========================================
+    // 4. SETTINGS SCREEN (Screen 4)
+    // ==========================================
+    private fun setupSettingsView(sb: FragmentSettingsBinding) {
+        sb.tvSettingsMethodVal.text = prefs.authority.name
+        sb.tvSettingsAsrVal.text = if (prefs.madhab == Madhab.HANAFI) "Hanafi" else "Standard"
+
+        val adjustments = prefs.getAllAdjustments()
+        val totalOffset = adjustments.values.sum()
+        sb.tvSettingsAdjustmentsVal.text = if (totalOffset == 0) "0 min" else "${if (totalOffset > 0) "+" else ""}$totalOffset min"
+
+        sb.tvSettingsLocationVal.text = prefs.cityName.split(",")[0]
+
+        IosAnimationHelper.attachSpringPress(sb.rowSettingsMethod, targetScale = 0.98f) {
+            showScreen(Screen.SUB_CALCULATION)
+        }
+
+        IosAnimationHelper.attachSpringPress(sb.rowSettingsAsr, targetScale = 0.98f) {
+            showScreen(Screen.SUB_CALCULATION)
+        }
+
+        IosAnimationHelper.attachSpringPress(sb.rowSettingsLocation, targetScale = 0.98f) {
+            showScreen(Screen.SUB_LOCATION)
+        }
+
+        IosAnimationHelper.attachSpringPress(sb.rowSettingsAdjustments, targetScale = 0.98f) {
+            showAdjustmentsDialog()
+        }
+
+        // Appearance toggle: Auto, Light, Dark
+        setupSegmentedToggle(
+            buttons = listOf(sb.btnThemeAuto, sb.btnThemeLight, sb.btnThemeDark),
+            labels = listOf("Auto", "Light", "Dark"),
+            selected = prefs.appearanceMode
+        ) { selectedMode ->
+            if (!prefs.appearanceMode.equals(selectedMode, ignoreCase = true)) {
+                prefs.appearanceMode = selectedMode
+                when (selectedMode) {
+                    "Light" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
+                    "Dark" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+                    else -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+                }
+            }
+        }
+
+        // About Section: Version & GitHub Profile
+        val versionName = try {
+            packageManager.getPackageInfo(packageName, 0).versionName
+        } catch (_: Exception) {
+            "1.0.3"
+        }
+        sb.tvSettingsVersionVal.text = "v$versionName"
+        sb.tvSettingsGithubVal.text = "mohdhashirkm"
+
+        val openGithubAction = {
+            IosHaptics.selectionTick(this)
+            val url = "https://github.com/mohdhashirkm"
+            try {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(intent)
+            } catch (_: Exception) {
+                try {
+                    val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                    val chooser = Intent.createChooser(browserIntent, "Open GitHub Profile")
+                    chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(chooser)
+                } catch (_: Exception) {
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    clipboard?.setPrimaryClip(ClipData.newPlainText("GitHub", url))
+                    Toast.makeText(this, "Copied $url to clipboard", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        sb.rowSettingsGithub.setOnClickListener { openGithubAction() }
+        IosAnimationHelper.attachSpringPress(sb.rowSettingsGithub, targetScale = 0.98f) { openGithubAction() }
+    }
+
+    private fun setupSegmentedToggle(
+        buttons: List<TextView>,
+        labels: List<String>,
+        selected: String,
+        onSelected: (String) -> Unit
+    ) {
+        val isNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val activeBg = ContextCompat.getColor(this, if (isNight) R.color.pill_active else R.color.card_dark)
+        val activeTextColor = ContextCompat.getColor(this, R.color.text_white)
+        val inactiveTextColor = ContextCompat.getColor(this, R.color.text_secondary)
+
+        fun refreshUI(current: String, animate: Boolean = false) {
+            for (i in buttons.indices) {
+                val btn = buttons[i]
+                val label = labels[i]
+                val isSelected = label.equals(current, ignoreCase = true)
+                if (isSelected) {
+                    btn.setBackgroundResource(R.drawable.bg_pill_button)
+                    btn.setBackgroundColor(activeBg)
+                    btn.setTextColor(activeTextColor)
+                    if (animate) {
+                        btn.scaleX = 0.92f
+                        btn.scaleY = 0.92f
+                        btn.animate()
+                            .scaleX(1.0f)
+                            .scaleY(1.0f)
+                            .setDuration(220)
+                            .setInterpolator(IosAnimationHelper.IOS_OVERSHOOT)
+                            .start()
+                    }
+                } else {
+                    btn.setBackgroundColor(Color.TRANSPARENT)
+                    btn.setTextColor(inactiveTextColor)
+                }
+            }
+        }
+
+        refreshUI(selected, animate = false)
+
+        for (i in buttons.indices) {
+            val btn = buttons[i]
+            val label = labels[i]
+            IosAnimationHelper.attachSpringPress(btn, targetScale = 0.94f) {
+                IosHaptics.selectionTick(this)
+                refreshUI(label, animate = true)
+                onSelected(label)
+            }
+        }
+    }
+
+    // ==========================================
+    // 5. ADJUSTMENTS DIALOG (-60 to +60 min)
+    // ==========================================
+    private fun showAdjustmentsDialog() {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val dialogView = layoutInflater.inflate(R.layout.dialog_adjustments, null)
+        dialog.setContentView(dialogView)
+
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(
+                (resources.displayMetrics.widthPixels * 0.92).toInt(),
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val prayerKeys = listOf("fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha")
+        val prayerDisplayNames = listOf("Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha")
+        val includes = listOf(
+            dialogView.findViewById<View>(R.id.adj_fajr),
+            dialogView.findViewById<View>(R.id.adj_sunrise),
+            dialogView.findViewById<View>(R.id.adj_dhuhr),
+            dialogView.findViewById<View>(R.id.adj_asr),
+            dialogView.findViewById<View>(R.id.adj_maghrib),
+            dialogView.findViewById<View>(R.id.adj_isha)
+        )
+
+        val city = prefs.getCityLocation()
+        val baseSchedule = AstronomicalCalculator.calculate(
+            coordinates = city.coordinates,
+            date = Date(),
+            authority = prefs.authority,
+            madhab = prefs.madhab,
+            adjustmentsMinutes = emptyMap()
+        )
+
+        fun updateRow(index: Int, offset: Int) {
+            val inc = includes[index]
+            val name = prayerDisplayNames[index]
+            val tvName = inc.findViewById<TextView>(R.id.tv_adj_prayer_name)
+            val tvOffset = inc.findViewById<TextView>(R.id.tv_adj_offset_val)
+            val tvTime = inc.findViewById<TextView>(R.id.tv_adj_preview_time)
+
+            tvName.text = name
+            tvOffset.text = if (offset == 0) "0 min" else "${if (offset > 0) "+" else ""}$offset min"
+
+            val baseTime = when (index) {
+                0 -> baseSchedule.fajr
+                1 -> baseSchedule.sunrise
+                2 -> baseSchedule.dhuhr
+                3 -> baseSchedule.asr
+                4 -> baseSchedule.maghrib
+                else -> baseSchedule.isha
+            }
+            val adjusted = Date(baseTime.time + offset * 60 * 1000L)
+            tvTime.text = timeFormat.format(adjusted)
+        }
+
+        for (i in prayerKeys.indices) {
+            val key = prayerKeys[i]
+            var currentOffset = prefs.getAdjustment(key)
+            updateRow(i, currentOffset)
+
+            val inc = includes[i]
+            val btnMinus = inc.findViewById<View>(R.id.btn_adj_minus)
+            val btnPlus = inc.findViewById<View>(R.id.btn_adj_plus)
+
+            IosAnimationHelper.attachSpringPress(btnMinus, targetScale = 0.86f) {
+                if (currentOffset > -60) {
+                    IosHaptics.selectionTick(this)
+                    currentOffset--
+                    prefs.setAdjustment(key, currentOffset)
+                    updateRow(i, currentOffset)
+                }
+            }
+
+            IosAnimationHelper.attachSpringPress(btnPlus, targetScale = 0.86f) {
+                if (currentOffset < 60) {
+                    IosHaptics.selectionTick(this)
+                    currentOffset++
+                    prefs.setAdjustment(key, currentOffset)
+                    updateRow(i, currentOffset)
+                }
+            }
+        }
+
+        val btnResetAll = dialogView.findViewById<View>(R.id.btn_adj_reset_all)
+        IosAnimationHelper.attachSpringPress(btnResetAll, targetScale = 0.92f) {
+            IosHaptics.mediumImpact(this)
+            prefs.resetAllAdjustments()
+            for (i in prayerKeys.indices) {
+                updateRow(i, 0)
+            }
+        }
+
+        val btnDone = dialogView.findViewById<View>(R.id.btn_adj_done)
+        IosAnimationHelper.attachSpringPress(btnDone, targetScale = 0.96f) {
+            IosHaptics.successFeedback(this)
+            dialog.dismiss()
+            settingsBinding?.let { setupSettingsView(it) }
+            updatePrayerTimesLive()
+            if (prefs.prayerRemindersEnabled) {
+                PrayerAlarmScheduler.scheduleNextPrayerAlarms(this)
+            }
+        }
+
+        dialog.show()
+    }
+
+    // ==========================================
+    // 6. QIBLA COMPASS SCREEN
+    // ==========================================
+    private fun setupQiblaView(qb: FragmentQiblaBinding) {
+        val city = prefs.getCityLocation()
+        qb.tvQiblaCity.text = city.name
+
+        val schedule = AstronomicalCalculator.calculate(
+            coordinates = city.coordinates,
+            date = Date(),
+            authority = prefs.authority
+        )
+
+        cachedQiblaBearing = schedule.qiblaBearing.toFloat()
+        qb.tvQiblaTargetBadge.text = "KAABA: ${cachedQiblaBearing.toInt()}° ${schedule.qiblaCardinal}"
+        qb.tvQiblaTargetDirection.text = "${cachedQiblaBearing.toInt()}° ${schedule.qiblaCardinal}"
+        qb.compassView.setQiblaBearing(cachedQiblaBearing)
+
+        // Handle user tap on compass view to recalibrate & reset sensor state
+        qb.compassView.onCalibrationRequested = {
+            restartCompassSensors()
+        }
+
+        // Great circle distance to Makkah
+        val distanceKm = calculateDistanceKm(city.coordinates.latitude, city.coordinates.longitude, 21.4225, 39.8262)
+        val formattedDist = String.format(Locale.US, "%,d km", distanceKm.toInt())
+        qb.tvQiblaDistance.text = formattedDist
+
+        // Set initial angle & cardinal direction
+        val curAngle = if (currentAzimuth > 0f) currentAzimuth.toInt() else cachedQiblaBearing.toInt()
+        val curCard = if (currentAzimuth > 0f) getCardinalDirection(currentAzimuth) else schedule.qiblaCardinal
+        qb.tvQiblaAngle.text = "$curAngle°"
+        qb.tvQiblaCardinal.text = curCard
+
+        val turnRight = cachedQiblaBearing <= 180f
+        qb.tvQiblaStatus.text = "Rotate ${cachedQiblaBearing.toInt()}° ${if (turnRight) "right" else "left"} to face the Qibla"
+        qb.ivQiblaTurnIcon.setImageResource(if (turnRight) R.drawable.ic_rotate_right else R.drawable.ic_rotate_left)
+        qb.ivQiblaTurnIcon.imageTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.accent_blue))
+        qb.layoutQiblaStatusPill.setBackgroundResource(R.drawable.bg_pill_status_default)
+
+        // Calibrate Compass Card (matches user screenshot design)
+        IosAnimationHelper.attachSpringPress(qb.cardCalibrateQibla, targetScale = 0.98f) {
+            triggerCompassCalibration(qb)
+        }
+    }
+
+    private fun triggerCompassCalibration(qb: FragmentQiblaBinding) {
+        IosHaptics.mediumImpact(this)
+
+        // Subtle tactile pulse on the infinity icon
+        qb.ivCalibrateInfinity.animate()
+            .scaleX(1.2f)
+            .scaleY(1.2f)
+            .setDuration(140L)
+            .withEndAction {
+                qb.ivCalibrateInfinity.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+            }
+            .start()
+
+        // Restart sensors & reset physics
+        restartCompassSensors()
+        qb.compassView.playCalibrationSpinAnimation {
+            IosHaptics.successFeedback(this)
+            qb.tvCalibrateSubtitle.text = "Compass recalibrated"
+            qb.root.postDelayed({
+                qb.tvCalibrateSubtitle.text = "Wave in a figure-8 to improve accuracy"
+            }, 2500L)
+        }
+
+        Toast.makeText(this, "Compass reset. Move phone in a figure-8 motion for maximum precision.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun updateQiblaView(qb: FragmentQiblaBinding) {
+        setupQiblaView(qb)
+    }
+
+    private fun calculateRemappedAzimuth(matrix: FloatArray): Float {
+        val displayRotation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            display?.rotation ?: Surface.ROTATION_0
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.rotation
+        }
+
+        val axisX: Int
+        val axisY: Int
+        when (displayRotation) {
+            Surface.ROTATION_90 -> {
+                axisX = SensorManager.AXIS_Y
+                axisY = SensorManager.AXIS_MINUS_X
+            }
+            Surface.ROTATION_180 -> {
+                axisX = SensorManager.AXIS_MINUS_X
+                axisY = SensorManager.AXIS_MINUS_Y
+            }
+            Surface.ROTATION_270 -> {
+                axisX = SensorManager.AXIS_MINUS_Y
+                axisY = SensorManager.AXIS_X
+            }
+            else -> {
+                axisX = SensorManager.AXIS_X
+                axisY = SensorManager.AXIS_Y
+            }
+        }
+
+        if (SensorManager.remapCoordinateSystem(matrix, axisX, axisY, remappedMatrix)) {
+            SensorManager.getOrientation(remappedMatrix, orientationAngles)
+        } else {
+            SensorManager.getOrientation(matrix, orientationAngles)
+        }
+
+        val rawRad = orientationAngles[0]
+        if (rawRad.isNaN() || rawRad.isInfinite()) return Float.NaN
+        return (Math.toDegrees(rawRad.toDouble()).toFloat() + 360f) % 360f
+    }
+
+    override fun onSensorChanged(event: SensorEvent?) {
+        if (event == null) return
+        val now = SystemClock.elapsedRealtime()
+        lastSensorEventTime = now
+
+        var azimuthDeg: Float? = null
+        val sensorType = event.sensor.type
+
+        if (sensorType == Sensor.TYPE_ROTATION_VECTOR || sensorType == Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR) {
+            lastVectorEventTime = now
+            SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
+            val calculated = calculateRemappedAzimuth(rotationMatrix)
+            if (!calculated.isNaN() && !calculated.isInfinite()) {
+                azimuthDeg = calculated
+            }
+        } else if (sensorType == Sensor.TYPE_ACCELEROMETER) {
+            // Low-pass filter raw accelerometer to remove hand tremor
+            gravityValues[0] = gravityValues[0] * 0.8f + event.values[0] * 0.2f
+            gravityValues[1] = gravityValues[1] * 0.8f + event.values[1] * 0.2f
+            gravityValues[2] = gravityValues[2] * 0.8f + event.values[2] * 0.2f
+            hasGravity = true
+        } else if (sensorType == Sensor.TYPE_MAGNETIC_FIELD) {
+            // Low-pass filter raw magnetic field to smooth out environmental micro-spikes
+            geomagneticValues[0] = geomagneticValues[0] * 0.8f + event.values[0] * 0.2f
+            geomagneticValues[1] = geomagneticValues[1] * 0.8f + event.values[1] * 0.2f
+            geomagneticValues[2] = geomagneticValues[2] * 0.8f + event.values[2] * 0.2f
+            hasGeomagnetic = true
+        }
+
+        // Hot standby fallback: If rotation vector has not fired in >400ms or is absent, use raw accelerometer + magnetometer
+        if (azimuthDeg == null && (now - lastVectorEventTime > 400L) && hasGravity && hasGeomagnetic) {
+            val r = FloatArray(9)
+            val i = FloatArray(9)
+            if (SensorManager.getRotationMatrix(r, i, gravityValues, geomagneticValues)) {
+                val calculated = calculateRemappedAzimuth(r)
+                if (!calculated.isNaN() && !calculated.isInfinite()) {
+                    azimuthDeg = calculated
+                }
+            }
+        }
+
+        if (azimuthDeg == null || azimuthDeg.isNaN() || azimuthDeg.isInfinite()) {
+            return
+        }
+
+        // Check for stuck sensor values (identical float for consecutive callbacks)
+        if (lastRawAzimuth >= 0f && abs(azimuthDeg - lastRawAzimuth) < 0.0001f) {
+            consecutiveIdenticalAzimuthCount++
+        } else {
+            consecutiveIdenticalAzimuthCount = 0
+            lastRawAzimuth = azimuthDeg
+        }
+
+        // Low-pass filter for smooth, lifelike compass movement
+        if (smoothedAzimuth.isNaN() || smoothedAzimuth.isInfinite() || smoothedAzimuth == 0f) {
+            smoothedAzimuth = azimuthDeg
+        } else {
+            var diff = azimuthDeg - smoothedAzimuth
+            while (diff < -180f) diff += 360f
+            while (diff > 180f) diff -= 360f
+            smoothedAzimuth = (smoothedAzimuth + diff * 0.25f + 360f) % 360f
+        }
+        currentAzimuth = smoothedAzimuth
+
+        val qb = qiblaBinding
+        if (qb != null && currentScreen == Screen.QIBLA) {
+            val headingInt = currentAzimuth.toInt()
+            qb.tvQiblaAngle.text = "$headingInt°"
+            qb.tvQiblaCardinal.text = getCardinalDirection(currentAzimuth)
+
+            // Pass orientation to custom Astrolabe Compass View
+            val pitchDeg = Math.toDegrees(orientationAngles[1].toDouble()).toFloat()
+            val rollDeg = Math.toDegrees(orientationAngles[2].toDouble()).toFloat()
+            qb.compassView.setHeading(currentAzimuth, pitchDeg, rollDeg)
+
+            // Level Horizon & Calibration status readout
+            if (isCompassAccuracyUnreliable) {
+                qb.tvQiblaLevelStatus.text = "Calibrate · Move phone in figure-8"
+                qb.tvQiblaLevelStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_orange))
+            } else {
+                val isLevel = abs(pitchDeg) <= 4.0f && abs(rollDeg) <= 4.0f
+                if (isLevel) {
+                    qb.tvQiblaLevelStatus.text = "Optimal · Level Flat"
+                    qb.tvQiblaLevelStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_blue))
+                } else {
+                    qb.tvQiblaLevelStatus.text = "Tilted · Hold flat for accuracy"
+                    qb.tvQiblaLevelStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+                }
+            }
+
+            // Target bearing (cached, no per-tick AstronomicalCalculator allocations)
+            val targetBearing = if (cachedQiblaBearing > 0f) cachedQiblaBearing else 58f
+            val needleRotation = (targetBearing - currentAzimuth + 360f) % 360f
+
+            // Check alignment with hysteresis (enter at 3.5°, exit at 4.5°)
+            var angleDiff = abs(needleRotation)
+            if (angleDiff > 180f) angleDiff = 360f - angleDiff
+            val isAligned = if (isQiblaAlignedState) angleDiff <= 4.5f else angleDiff <= 3.5f
+            isQiblaAlignedState = isAligned
+
+            if (isAligned) {
+                val goldColor = Color.parseColor("#F5C042")
+                qb.tvQiblaStatus.text = "Facing the Kaaba · Aligned"
+                qb.tvQiblaStatus.setTextColor(goldColor)
+                qb.ivQiblaTurnIcon.setImageResource(R.drawable.ic_check)
+                qb.ivQiblaTurnIcon.imageTintList = ColorStateList.valueOf(goldColor)
+                qb.layoutQiblaStatusPill.setBackgroundResource(R.drawable.bg_pill_status_default)
+                qb.tvQiblaAngle.setTextColor(ContextCompat.getColor(this, R.color.text_white))
+                qb.tvQiblaCardinal.setTextColor(goldColor)
+            } else {
+                val degOff = angleDiff.toInt()
+                val turnRight = needleRotation < 180f
+                qb.tvQiblaStatus.text = "Rotate ${degOff}° ${if (turnRight) "right" else "left"} to face the Qibla"
+                qb.tvQiblaStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_blue))
+                qb.ivQiblaTurnIcon.setImageResource(if (turnRight) R.drawable.ic_rotate_right else R.drawable.ic_rotate_left)
+                qb.ivQiblaTurnIcon.imageTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.accent_blue))
+                qb.layoutQiblaStatusPill.setBackgroundResource(R.drawable.bg_pill_status_default)
+                qb.tvQiblaAngle.setTextColor(ContextCompat.getColor(this, R.color.text_white))
+                qb.tvQiblaCardinal.setTextColor(ContextCompat.getColor(this, R.color.accent_blue))
+            }
+        }
+    }
+
+    private fun getCardinalDirection(deg: Float): String {
+        val rounded = deg.toInt() % 360
+        return when (rounded) {
+            in 23..67 -> "NE"
+            in 68..112 -> "E"
+            in 113..157 -> "SE"
+            in 158..202 -> "S"
+            in 203..247 -> "SW"
+            in 248..292 -> "W"
+            in 293..337 -> "NW"
+            else -> "N"
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
+        if (sensor?.type == Sensor.TYPE_MAGNETIC_FIELD ||
+            sensor?.type == Sensor.TYPE_ROTATION_VECTOR ||
+            sensor?.type == Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR) {
+            isCompassAccuracyUnreliable = (accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE)
+            if (isCompassAccuracyUnreliable && currentScreen == Screen.QIBLA) {
+                qiblaBinding?.tvQiblaLevelStatus?.text = "Calibrate · Move phone in figure-8"
+                qiblaBinding?.tvQiblaLevelStatus?.setTextColor(ContextCompat.getColor(this, R.color.accent_orange))
+            }
+        }
+    }
+
+    // ==========================================
+    // 7. CALENDAR SCREEN
+    // ==========================================
+    private fun setupCalendarView(calb: FragmentCalendarBinding) {
+        val city = prefs.getCityLocation()
+        val cal = Calendar.getInstance()
+        calb.tvCalHijriHeader.text = "Safar 1448H · ${SimpleDateFormat("MMMM yyyy", Locale.US).format(cal.time)}"
+
+        calb.containerCalendarDays.removeAllViews()
+
+        val dayFormat = SimpleDateFormat("EEE", Locale.US)
+        val monthDayFormat = SimpleDateFormat("MMM d", Locale.US)
+
+        for (i in 0..6) {
+            val dayCal = cal.clone() as Calendar
+            dayCal.add(Calendar.DAY_OF_YEAR, i)
+
+            val schedule = AstronomicalCalculator.calculate(
+                coordinates = city.coordinates,
+                date = dayCal.time,
+                authority = prefs.authority,
+                madhab = prefs.madhab,
+                adjustmentsMinutes = prefs.getAllAdjustments()
+            )
+
+            val dayBinding = ItemCalendarDayBinding.inflate(layoutInflater, calb.containerCalendarDays, false)
+            dayBinding.tvCalDayName.text = if (i == 0) "Today" else dayFormat.format(dayCal.time)
+            dayBinding.tvCalDayDate.text = monthDayFormat.format(dayCal.time)
+
+            dayBinding.tvCalFajr.text = previewFormat.format(schedule.fajr)
+            dayBinding.tvCalDhuhr.text = previewFormat.format(schedule.dhuhr)
+            dayBinding.tvCalAsr.text = previewFormat.format(schedule.asr)
+            dayBinding.tvCalMaghrib.text = previewFormat.format(schedule.maghrib)
+            dayBinding.tvCalIsha.text = previewFormat.format(schedule.isha)
+
+            dayBinding.dividerCalDay.visibility = if (i == 6) View.GONE else View.VISIBLE
+
+            calb.containerCalendarDays.addView(dayBinding.root)
+        }
+    }
+
+    // ==========================================
+    // UTILITY HELPERS
+    // ==========================================
+    private var lastWidgetPrayer: String? = null
+    private var lastWidgetMinute: Int = -1
+    private var lastWidgetCity: String? = null
+
+    private fun updateWidgetPreferences(schedule: PrayerSchedule, cityName: String, force: Boolean = false) {
+        val currentMinute = Calendar.getInstance().get(Calendar.MINUTE)
+        if (!force &&
+            cityName == lastWidgetCity &&
+            schedule.currentPrayer == lastWidgetPrayer &&
+            currentMinute == lastWidgetMinute
+        ) {
+            return // Throttled: Skip redundant flash writes & IPC launcher broadcasts
+        }
+
+        lastWidgetCity = cityName
+        lastWidgetPrayer = schedule.currentPrayer
+        lastWidgetMinute = currentMinute
+
+        val widgetPrefs = getSharedPreferences("azan_widget_prefs", Context.MODE_PRIVATE)
+        val currentPrayerArabic = getArabicName(schedule.currentPrayer)
+        val nextPrayerArabic = getArabicName(schedule.nextPrayer)
+        val nextPrayerTime = formatPrayerDate(getPrayerDate(schedule, schedule.nextPrayer))
+
+        widgetPrefs.edit()
+            .putString("current_prayer", schedule.currentPrayer)
+            .putString("current_arabic", currentPrayerArabic)
+            .putString("next_arabic", nextPrayerArabic)
+            .putString("current_time", formatPrayerDate(getPrayerDate(schedule, schedule.currentPrayer)))
+            .putString("next_prayer_info", "${schedule.timeRemainingFormatted} · ${schedule.nextPrayer.replaceFirstChar { it.uppercase() }} $nextPrayerTime")
+            .putString("city_name", cityName)
+            .putString("qibla_info", "Qibla: ${schedule.qiblaCardinal}")
+            .apply()
+
+        AzanWidgetProvider.updateAllWidgets(this)
+    }
+
+    private fun getPrayerDate(schedule: PrayerSchedule, key: String): Date {
+        return when (key.lowercase(Locale.US)) {
+            "fajr" -> schedule.fajr
+            "sunrise" -> schedule.sunrise
+            "dhuhr" -> schedule.dhuhr
+            "asr" -> schedule.asr
+            "maghrib" -> schedule.maghrib
+            "isha" -> schedule.isha
+            else -> schedule.dhuhr
+        }
+    }
+
+    private fun getArabicName(key: String): String {
+        return when (key.lowercase(Locale.US)) {
+            "fajr" -> "الفجر"
+            "sunrise" -> "الشروق"
+            "dhuhr" -> "الظهر"
+            "asr" -> "العصر"
+            "maghrib" -> "المغرب"
+            "isha" -> "العشاء"
+            else -> "الظهر"
+        }
+    }
+
+    private fun formatPrayerDate(date: Date): String {
+        return timeFormat.format(date)
+    }
+
+    private fun calculateDistanceKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val r = 6371.0 // Earth's radius in km
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) *
+                Math.sin(dLon / 2) * Math.sin(dLon / 2)
+        val c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+        return r * c
+    }
+
+    private fun vibrate(durationMs: Long) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vibratorManager = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                vibratorManager?.defaultVibrator?.vibrate(
+                    VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator?.vibrate(VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE))
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator?.vibrate(durationMs)
+                }
+            }
+        } catch (_: Exception) {}
     }
 }

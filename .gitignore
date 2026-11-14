@@ -1,0 +1,40 @@
+# Built binaries & packages
+*.apk
+*.ap_
+*.aab
+*.dex
+/archived_apks/
+
+# Signing keys & secrets - NEVER commit to git
+*.jks
+*.keystore
+azan-release.jks
+keystore.properties
+
+# Android & Gradle Build files
+.gradle/
+build/
+*/build/
+/build
+app/build/
+android-app/app/build/
+android-app/build/
+
+# Local configuration
+local.properties
+android-app/local.properties
+
+# IDE & Editor files
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+*.swp
+*.bak
+
+# Temporary / Scratch artifacts
+Splash animation-html.zip
+Splash animation-html/
+ui_preview.html
+GEMINI.md

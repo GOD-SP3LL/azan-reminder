@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_card_squircle"
+    android:backgroundTint="@color/card_dark"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <!-- Header -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Prayer Time Adjustments"
+            android:textColor="@color/text_white"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btn_adj_reset_all"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_pill_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="4dp"
+            android:text="Reset"
+            android:textColor="@color/accent_orange"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="Fine-tune prayer times (-60 to +60 minutes) to match your local mosque timetable exactly."
+        android:textColor="@color/text_secondary"
+        android:textSize="12sp" />
+
+    <!-- 6 Prayer Adjustment Rows -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:background="@drawable/bg_pill_button"
+        android:backgroundTint="@color/pill_active"
+        android:orientation="vertical"
+        android:padding="8dp">
+
+        <!-- Fajr -->
+        <include
+            android:id="@+id/adj_fajr"
+            layout="@layout/item_adjustment_row" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/divider_line" />
+
+        <!-- Sunrise -->
+        <include
+            android:id="@+id/adj_sunrise"
+            layout="@layout/item_adjustment_row" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/divider_line" />
+
+        <!-- Dhuhr -->
+        <include
+            android:id="@+id/adj_dhuhr"
+            layout="@layout/item_adjustment_row" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/divider_line" />
+
+        <!-- Asr -->
+        <include
+            android:id="@+id/adj_asr"
+            layout="@layout/item_adjustment_row" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/divider_line" />
+
+        <!-- Maghrib -->
+        <include
+            android:id="@+id/adj_maghrib"
+            layout="@layout/item_adjustment_row" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/divider_line" />
+
+        <!-- Isha -->
+        <include
+            android:id="@+id/adj_isha"
+            layout="@layout/item_adjustment_row" />
+    </LinearLayout>
+
+    <!-- Done Button -->
+    <Button
+        android:id="@+id/btn_adj_done"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="16dp"
+        android:background="@drawable/bg_pill_button"
+        android:backgroundTint="@color/accent_blue"
+        android:text="Done &amp; Recalculate"
+        android:textColor="@color/bg_dark"
+        android:textSize="15sp"
+        android:textStyle="bold" />
+</LinearLayout>
