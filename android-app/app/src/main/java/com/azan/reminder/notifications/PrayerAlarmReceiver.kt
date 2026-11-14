@@ -46,7 +46,8 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
             date = Date(now),
             authority = prefs.authority,
             madhab = prefs.madhab,
-            adjustmentsMinutes = prefs.getAllAdjustments()
+            adjustmentsMinutes = prefs.getAllAdjustments(),
+            highLatitudeRule = prefs.highLatitudeRule
         )
 
         // Find the intended prayer time for today
@@ -74,7 +75,8 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
                 date = calTomorrow.time,
                 authority = prefs.authority,
                 madhab = prefs.madhab,
-                adjustmentsMinutes = prefs.getAllAdjustments()
+                adjustmentsMinutes = prefs.getAllAdjustments(),
+                highLatitudeRule = prefs.highLatitudeRule
             )
             val tomorrowPrayerDate = when (prayerKey.lowercase(Locale.US)) {
                 "fajr" -> tomorrowSchedule.fajr

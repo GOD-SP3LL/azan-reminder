@@ -20,4 +20,10 @@
     <color name="bg_calibrate_card">#14243B</color>
     <color name="bg_calibrate_icon">#1E3350</color>
     <color name="border_calibrate_card">#223D63</color>
+    <!-- Segmented Control Colors (Dark Mode) - High contrast iOS style -->
+    <color name="segmented_track">#232326</color>
+    <color name="segmented_pill">#636366</color>
+    <color name="segmented_pill_stroke">#33FFFFFF</color>
+    <color name="segmented_text_selected">#FFFFFF</color>
+    <color name="segmented_text_unselected">#94A3B8</color>
 </resources>

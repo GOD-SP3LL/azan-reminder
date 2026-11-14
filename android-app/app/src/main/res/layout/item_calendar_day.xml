@@ -58,9 +58,8 @@
                 android:layout_weight="1"
                 android:gravity="center"
                 android:text="1:03"
-                android:textColor="@color/text_white"
-                android:textSize="12sp"
-                android:textStyle="bold" />
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
 
             <TextView
                 android:id="@+id/tv_cal_asr"

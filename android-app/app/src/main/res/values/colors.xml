@@ -21,4 +21,10 @@
     <color name="bg_calibrate_card">#EBF5FF</color>
     <color name="bg_calibrate_icon">#FFFFFF</color>
     <color name="border_calibrate_card">#D6E8FC</color>
+    <!-- Segmented Control Colors (Light Mode) -->
+    <color name="segmented_track">#E5E5EA</color>
+    <color name="segmented_pill">#FFFFFF</color>
+    <color name="segmented_pill_stroke">#12000000</color>
+    <color name="segmented_text_selected">#1C1C1E</color>
+    <color name="segmented_text_unselected">#64748B</color>
 </resources>

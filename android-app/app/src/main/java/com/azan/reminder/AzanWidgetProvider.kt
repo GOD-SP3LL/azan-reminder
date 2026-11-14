@@ -58,7 +58,8 @@ class AzanWidgetProvider : AppWidgetProvider() {
                 date = Date(),
                 authority = prayerPrefs.authority,
                 madhab = prayerPrefs.madhab,
-                adjustmentsMinutes = prayerPrefs.getAllAdjustments()
+                adjustmentsMinutes = prayerPrefs.getAllAdjustments(),
+                highLatitudeRule = prayerPrefs.highLatitudeRule
             )
 
             val widgetPrefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

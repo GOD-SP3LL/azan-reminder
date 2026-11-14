@@ -10,6 +10,12 @@ enum class Madhab {
     HANAFI    // 2x shadow
 }
 
+enum class HighLatitudeRule(val title: String, val description: String) {
+    TWILIGHT_ANGLE("Angle-based", "Portion of night based on twilight angle (angle / 60)"),
+    MIDDLE_OF_THE_NIGHT("Middle of the night", "Fajr and Isha at most halfway through the night (1/2)"),
+    SEVENTH_OF_THE_NIGHT("One-seventh", "Fajr and Isha at most one-seventh of the night (1/7)")
+}
+
 enum class CalculationAuthority(
     val title: String,
     val description: String,
@@ -128,7 +134,8 @@ object AstronomicalCalculator {
         authority: CalculationAuthority = CalculationAuthority.ISNA,
         madhab: Madhab = Madhab.STANDARD,
         adjustmentsMinutes: Map<String, Int> = emptyMap(),
-        timeZone: TimeZone = TimeZone.getDefault()
+        timeZone: TimeZone = TimeZone.getDefault(),
+        highLatitudeRule: HighLatitudeRule = HighLatitudeRule.TWILIGHT_ANGLE
     ): PrayerSchedule {
         val cal = Calendar.getInstance(timeZone).apply { time = date }
         val year = cal.get(Calendar.YEAR)
@@ -162,7 +169,7 @@ object AstronomicalCalculator {
         // Fajr
         val fajrAngle = authority.fajrAngle
         val fajrHourAngle = hourAngle(fajrAngle, coordinates.latitude, solarDeclination)
-        val fajrDate = timeFromDecimalHours(cal, midday - fajrHourAngle)
+        var fajrDate = timeFromDecimalHours(cal, midday - fajrHourAngle)
 
         // Asr
         val shadowFactor = if (madhab == Madhab.HANAFI) 2.0 else 1.0
@@ -171,12 +178,38 @@ object AstronomicalCalculator {
         val asrDate = timeFromDecimalHours(cal, midday + asrHourAngle)
 
         // Isha
-        val ishaDate: Date = if (authority.ishaIntervalMinutes != null && authority.ishaIntervalMinutes > 0) {
+        var ishaDate: Date = if (authority.ishaIntervalMinutes != null && authority.ishaIntervalMinutes > 0) {
             Date(maghribDate.time + authority.ishaIntervalMinutes * 60 * 1000L)
         } else {
             val ishaAngle = authority.ishaAngle
             val ishaHourAngle = hourAngle(ishaAngle, coordinates.latitude, solarDeclination)
             timeFromDecimalHours(cal, midday + ishaHourAngle)
+        }
+
+        // Apply High Latitude Rule clamping
+        val nightDurationMillis = max(0L, ((24.0 - 2.0 * sunriseHourAngle) * 3600.0 * 1000.0).toLong())
+        if (nightDurationMillis > 0L) {
+            val fajrPortion = when (highLatitudeRule) {
+                HighLatitudeRule.MIDDLE_OF_THE_NIGHT -> 1.0 / 2.0
+                HighLatitudeRule.SEVENTH_OF_THE_NIGHT -> 1.0 / 7.0
+                HighLatitudeRule.TWILIGHT_ANGLE -> authority.fajrAngle / 60.0
+            }
+            val safeFajrDate = Date(sunriseDate.time - (nightDurationMillis * fajrPortion).toLong())
+            if (safeFajrDate.after(fajrDate)) {
+                fajrDate = safeFajrDate
+            }
+
+            if (authority.ishaIntervalMinutes == null || authority.ishaIntervalMinutes <= 0) {
+                val ishaPortion = when (highLatitudeRule) {
+                    HighLatitudeRule.MIDDLE_OF_THE_NIGHT -> 1.0 / 2.0
+                    HighLatitudeRule.SEVENTH_OF_THE_NIGHT -> 1.0 / 7.0
+                    HighLatitudeRule.TWILIGHT_ANGLE -> authority.ishaAngle / 60.0
+                }
+                val safeIshaDate = Date(maghribDate.time + (nightDurationMillis * ishaPortion).toLong())
+                if (safeIshaDate.before(ishaDate)) {
+                    ishaDate = safeIshaDate
+                }
+            }
         }
 
         // Apply per-prayer minute adjustments (-60 to +60 min)
@@ -244,8 +277,8 @@ object AstronomicalCalculator {
         // Qibla bearing from Kaaba coordinates (21.4225° N, 39.8262° E)
         val qibla = calculateQibla(coordinates.latitude, coordinates.longitude)
 
-        // Hijri date approximation
-        val hijriDateStr = approximateHijri(cal)
+        // Hijri date astronomical calculation
+        val hijriDateStr = HijriCalendarHelper.getHijriDate(date).formatted
 
         return PrayerSchedule(
             fajr = adjustedFajr,
@@ -345,8 +378,6 @@ object AstronomicalCalculator {
     private fun toDegrees(rad: Double) = rad * (180.0 / Math.PI)
 
     private fun approximateHijri(cal: Calendar): String {
-        // Approximate 1448 AH baseline for July 2026
-        val day = cal.get(Calendar.DAY_OF_MONTH)
-        return "${day % 30 + 1} Safar 1448H"
+        return HijriCalendarHelper.getHijriDate(cal.time).formatted
     }
 }

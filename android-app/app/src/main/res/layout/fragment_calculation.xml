@@ -265,58 +265,73 @@
                 android:padding="14dp">
 
                 <!-- Segmented Toggle -->
-                <LinearLayout
+                <FrameLayout
+                    android:id="@+id/container_asr_segmented"
                     android:layout_width="match_parent"
-                    android:layout_height="34dp"
-                    android:background="@drawable/bg_pill_button"
-                    android:backgroundTint="@color/pill_active_light"
-                    android:padding="2dp">
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_segmented_track"
+                    android:padding="3dp">
 
-                    <TextView
-                        android:id="@+id/btn_asr_standard"
+                    <!-- Sliding Pill Indicator -->
+                    <View
+                        android:id="@+id/indicator_asr_pill"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_pill_button"
-                        android:backgroundTint="@color/text_dim"
-                        android:gravity="center"
-                        android:text="Standard"
-                        android:textColor="@color/text_white"
-                        android:textSize="12sp"
-                        android:textStyle="bold"
-                        android:clickable="true"
-                        android:focusable="true" />
+                        android:background="@drawable/bg_segmented_pill" />
 
-                    <TextView
-                        android:id="@+id/btn_asr_hanafi"
-                        android:layout_width="0dp"
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        android:gravity="center"
-                        android:text="Hanafi"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp"
-                        android:textStyle="bold"
-                        android:clickable="true"
-                        android:focusable="true" />
-                </LinearLayout>
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btn_asr_standard"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:gravity="center"
+                            android:text="Standard"
+                            android:textColor="@color/segmented_text_selected"
+                            android:textSize="13.5sp"
+                            android:textStyle="bold"
+                            android:clickable="true"
+                            android:focusable="true" />
+
+                        <TextView
+                            android:id="@+id/btn_asr_hanafi"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:gravity="center"
+                            android:text="Hanafi"
+                            android:textColor="@color/segmented_text_unselected"
+                            android:textSize="13.5sp"
+                            android:textStyle="bold"
+                            android:clickable="true"
+                            android:focusable="true" />
+                    </LinearLayout>
+                </FrameLayout>
 
                 <TextView
                     android:id="@+id/tv_asr_explanation"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="10dp"
+                    android:lineSpacingExtra="2dp"
                     android:text="Shadow length equals 1× the object (Shafi'i, Maliki, Hanbali)."
                     android:textColor="@color/text_secondary"
-                    android:textSize="11sp" />
+                    android:textSize="12.5sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
         <!-- High latitude rule card -->
         <com.google.android.material.card.MaterialCardView
+            android:id="@+id/card_high_latitude"
             android:layout_width="match_parent"
             android:layout_height="52dp"
             android:layout_marginTop="14dp"
+            android:clickable="true"
+            android:focusable="true"
             app:cardBackgroundColor="@color/card_dark"
             app:cardCornerRadius="20dp"
             app:cardElevation="4dp"
@@ -339,6 +354,7 @@
                     android:textSize="15sp" />
 
                 <TextView
+                    android:id="@+id/tv_calc_high_lat_val"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Angle-based"

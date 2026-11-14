@@ -33,7 +33,8 @@ object PrayerAlarmScheduler {
             date = Date(now),
             authority = prefs.authority,
             madhab = prefs.madhab,
-            adjustmentsMinutes = prefs.getAllAdjustments()
+            adjustmentsMinutes = prefs.getAllAdjustments(),
+            highLatitudeRule = prefs.highLatitudeRule
         )
 
         // 2. Calculate tomorrow's schedule in case all of today's prayers have passed
@@ -46,7 +47,8 @@ object PrayerAlarmScheduler {
             date = calTomorrow.time,
             authority = prefs.authority,
             madhab = prefs.madhab,
-            adjustmentsMinutes = prefs.getAllAdjustments()
+            adjustmentsMinutes = prefs.getAllAdjustments(),
+            highLatitudeRule = prefs.highLatitudeRule
         )
 
         // Chronological list of prayer times today and tomorrow

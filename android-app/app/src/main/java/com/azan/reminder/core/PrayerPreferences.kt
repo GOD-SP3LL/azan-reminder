@@ -37,6 +37,17 @@ class PrayerPreferences(context: Context) {
         }
         set(value) = prefs.edit().putString("madhab", value.name).apply()
 
+    var highLatitudeRule: HighLatitudeRule
+        get() {
+            val name = prefs.getString("high_latitude_rule", HighLatitudeRule.TWILIGHT_ANGLE.name)
+            return try {
+                HighLatitudeRule.valueOf(name ?: HighLatitudeRule.TWILIGHT_ANGLE.name)
+            } catch (_: Exception) {
+                HighLatitudeRule.TWILIGHT_ANGLE
+            }
+        }
+        set(value) = prefs.edit().putString("high_latitude_rule", value.name).apply()
+
     var appearanceMode: String
         get() = prefs.getString("appearance_mode", "Dark") ?: "Dark" // "Dark" by default, persists user selection ("Dark", "Light", "Auto")
         set(value) = prefs.edit().putString("appearance_mode", value).apply()

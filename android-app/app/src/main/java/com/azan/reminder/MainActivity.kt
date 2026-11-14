@@ -1,6 +1,7 @@
 package com.azan.reminder
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -32,6 +33,7 @@ import android.view.Surface
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.view.animation.PathInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -50,11 +52,14 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.updatePadding
+import androidx.recyclerview.widget.RecyclerView
+import androidx.viewpager2.widget.ViewPager2
 import com.azan.reminder.core.AstronomicalCalculator
 import com.azan.reminder.core.CalculationAuthority
 import com.azan.reminder.core.CityDatabase
 import com.azan.reminder.core.CityLocation
 import com.azan.reminder.core.Coordinates
+import com.azan.reminder.core.HighLatitudeRule
 import com.azan.reminder.core.Madhab
 import com.azan.reminder.core.PrayerPreferences
 import com.azan.reminder.core.PrayerSchedule
@@ -100,6 +105,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     private var currentScreen: Screen = Screen.TIMES
     private var previousScreen: Screen = Screen.TIMES
+    private var isSyncingNav = false
 
     // Sensors for Qibla compass (Universal rotation vector + geomagnetic vector + accelerometer/magnetometer fallback)
     private var sensorManager: SensorManager? = null
@@ -244,6 +250,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
 
         setupSensors()
+        setupViewPager()
         setupBottomNavigation()
         setupBackHandler()
 
@@ -259,13 +266,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             Screen.TIMES
         }
 
-        when (initialScreen) {
-            Screen.TIMES -> binding.bottomNavigation.selectedItemId = R.id.nav_times
-            Screen.QIBLA -> binding.bottomNavigation.selectedItemId = R.id.nav_qibla
-            Screen.CALENDAR -> binding.bottomNavigation.selectedItemId = R.id.nav_calendar
-            Screen.SETTINGS, Screen.SUB_CALCULATION, Screen.SUB_LOCATION -> binding.bottomNavigation.selectedItemId = R.id.nav_settings
+        val initialPage = savedInstanceState?.getInt("KEY_SAVED_PAGE", -1) ?: -1
+        if (initialPage in 0..3) {
+            binding.viewPager.setCurrentItem(initialPage, false)
         }
-        showScreen(initialScreen)
+        showScreen(initialScreen, smoothScroll = false)
 
         if (savedInstanceState == null) {
             binding.splashOverlay.setThemeMode(isNightMode)
@@ -281,6 +286,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString("KEY_SAVED_SCREEN", currentScreen.name)
+        outState.putInt("KEY_SAVED_PAGE", binding.viewPager.currentItem)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -288,8 +294,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         setIntent(intent)
         // Whenever the app is opened or brought to foreground via launcher icon, show Times page
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
-            binding.bottomNavigation.selectedItemId = R.id.nav_times
-            showScreen(Screen.TIMES)
+            showScreen(Screen.TIMES, smoothScroll = false)
         }
     }
 
@@ -297,7 +302,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val resId = resources.getIdentifier("status_bar_height", "dimen", "android")
         val fallbackStatusHeight = if (resId > 0) resources.getDimensionPixelSize(resId) else (28 * resources.displayMetrics.density).toInt()
         lastStatusBarInsetTop = fallbackStatusHeight
-        binding.fragmentContainer.updatePadding(top = lastStatusBarInsetTop)
+        binding.viewPager.updatePadding(top = lastStatusBarInsetTop)
+        binding.subScreenContainer.updatePadding(top = lastStatusBarInsetTop, bottom = lastNavBarInsetBottom)
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.mainRoot) { _, windowInsets ->
             val statusBarInsets = windowInsets.getInsets(WindowInsetsCompat.Type.statusBars())
@@ -308,24 +314,19 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             }
             lastNavBarInsetBottom = navBarInsets.bottom
 
-            binding.fragmentContainer.updatePadding(top = lastStatusBarInsetTop)
+            binding.viewPager.updatePadding(top = lastStatusBarInsetTop)
+            binding.subScreenContainer.updatePadding(
+                top = lastStatusBarInsetTop,
+                bottom = lastNavBarInsetBottom
+            )
 
             val baseNavHeight = (56 * resources.displayMetrics.density).toInt()
             binding.bottomNavigation.layoutParams.height = baseNavHeight + lastNavBarInsetBottom
             binding.bottomNavigation.updatePadding(bottom = lastNavBarInsetBottom)
 
-            updateContainerBottomPadding()
             windowInsets
         }
         ViewCompat.requestApplyInsets(binding.mainRoot)
-    }
-
-    private fun updateContainerBottomPadding() {
-        if (currentScreen == Screen.SUB_CALCULATION || currentScreen == Screen.SUB_LOCATION) {
-            binding.fragmentContainer.updatePadding(bottom = lastNavBarInsetBottom)
-        } else {
-            binding.fragmentContainer.updatePadding(bottom = 0)
-        }
     }
 
     override fun onResume() {
@@ -411,26 +412,187 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         magnetometer = sensorManager?.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
     }
 
+    private fun setupViewPager() {
+        binding.viewPager.adapter = MainPagerAdapter()
+        binding.viewPager.offscreenPageLimit = 3
+        (binding.viewPager.getChildAt(0) as? RecyclerView)?.overScrollMode = View.OVER_SCROLL_NEVER
+
+        binding.viewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            private var lastSelectedPosition = -1
+
+            override fun onPageSelected(position: Int) {
+                super.onPageSelected(position)
+                if (position != lastSelectedPosition) {
+                    if (lastSelectedPosition != -1) {
+                        IosHaptics.selectionTick(this@MainActivity)
+                    }
+                    lastSelectedPosition = position
+                }
+                onMainPageSelected(position)
+            }
+        })
+    }
+
+    private fun onMainPageSelected(position: Int) {
+        if (isSyncingNav) return
+        isSyncingNav = true
+        try {
+            val targetScreen = when (position) {
+                0 -> Screen.TIMES
+                1 -> Screen.QIBLA
+                2 -> Screen.CALENDAR
+                3 -> Screen.SETTINGS
+                else -> Screen.TIMES
+            }
+            if (currentScreen != targetScreen && currentScreen != Screen.SUB_CALCULATION && currentScreen != Screen.SUB_LOCATION) {
+                previousScreen = currentScreen
+            }
+            currentScreen = targetScreen
+
+            val targetNavId = when (position) {
+                0 -> R.id.nav_times
+                1 -> R.id.nav_qibla
+                2 -> R.id.nav_calendar
+                3 -> R.id.nav_settings
+                else -> R.id.nav_times
+            }
+            if (binding.bottomNavigation.selectedItemId != targetNavId) {
+                binding.bottomNavigation.selectedItemId = targetNavId
+            }
+
+            // Battery optimization: Scope sensors strictly to Qibla screen
+            if (position == 1) {
+                startCompassSensors()
+                qiblaBinding?.let { updateQiblaView(it) }
+                qiblaBinding?.compassView?.playCalibrationSpinAnimation()
+            } else {
+                stopCompassSensors()
+            }
+
+            when (position) {
+                0 -> updatePrayerTimesLive()
+                2 -> calendarBinding?.let { setupCalendarView(it) }
+                3 -> settingsBinding?.let { setupSettingsView(it) }
+            }
+        } finally {
+            isSyncingNav = false
+        }
+    }
+
+    private inner class MainPagerAdapter : RecyclerView.Adapter<MainPagerAdapter.PagerViewHolder>() {
+
+        inner class PagerViewHolder(view: View) : RecyclerView.ViewHolder(view)
+
+        override fun getItemCount(): Int = 4
+
+        override fun getItemViewType(position: Int): Int = position
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PagerViewHolder {
+            val view = when (viewType) {
+                0 -> {
+                    if (timesBinding == null) {
+                        timesBinding = FragmentTimesBinding.inflate(layoutInflater, parent, false)
+                        setupTimesView(timesBinding!!)
+                        updatePrayerTimesLive()
+                    }
+                    timesBinding!!.root
+                }
+                1 -> {
+                    if (qiblaBinding == null) {
+                        qiblaBinding = FragmentQiblaBinding.inflate(layoutInflater, parent, false)
+                        setupQiblaView(qiblaBinding!!)
+                    }
+                    qiblaBinding!!.root
+                }
+                2 -> {
+                    if (calendarBinding == null) {
+                        calendarBinding = FragmentCalendarBinding.inflate(layoutInflater, parent, false)
+                        setupCalendarView(calendarBinding!!)
+                    }
+                    calendarBinding!!.root
+                }
+                3 -> {
+                    if (settingsBinding == null) {
+                        settingsBinding = FragmentSettingsBinding.inflate(layoutInflater, parent, false)
+                        setupSettingsView(settingsBinding!!)
+                    }
+                    settingsBinding!!.root
+                }
+                else -> View(parent.context)
+            }
+            (view.parent as? ViewGroup)?.removeView(view)
+            return PagerViewHolder(view)
+        }
+
+        override fun onBindViewHolder(holder: PagerViewHolder, position: Int) {
+            // Long-lived views cached via ViewPager2 offscreenPageLimit
+        }
+    }
+
     private fun setupBottomNavigation() {
         binding.bottomNavigation.setOnItemSelectedListener { item ->
+            if (isSyncingNav) return@setOnItemSelectedListener true
+            isSyncingNav = true
+            try {
+                val targetPage = when (item.itemId) {
+                    R.id.nav_times -> 0
+                    R.id.nav_qibla -> 1
+                    R.id.nav_calendar -> 2
+                    R.id.nav_settings -> 3
+                    else -> -1
+                }
+                if (targetPage >= 0) {
+                    if (binding.subScreenContainer.visibility == View.VISIBLE) {
+                        binding.subScreenContainer.removeAllViews()
+                        binding.subScreenContainer.visibility = View.GONE
+                        binding.bottomNavigation.visibility = View.VISIBLE
+                        binding.navDivider.visibility = View.VISIBLE
+                        binding.viewPager.isUserInputEnabled = true
+                    }
+                    if (binding.viewPager.currentItem != targetPage) {
+                        binding.viewPager.setCurrentItem(targetPage, true)
+                    }
+
+                    val targetScreen = when (targetPage) {
+                        0 -> Screen.TIMES
+                        1 -> Screen.QIBLA
+                        2 -> Screen.CALENDAR
+                        3 -> Screen.SETTINGS
+                        else -> Screen.TIMES
+                    }
+                    if (currentScreen != targetScreen && currentScreen != Screen.SUB_CALCULATION && currentScreen != Screen.SUB_LOCATION) {
+                        previousScreen = currentScreen
+                    }
+                    currentScreen = targetScreen
+
+                    if (targetPage == 1) {
+                        startCompassSensors()
+                        qiblaBinding?.let { updateQiblaView(it) }
+                        qiblaBinding?.compassView?.playCalibrationSpinAnimation()
+                    } else {
+                        stopCompassSensors()
+                    }
+
+                    when (targetPage) {
+                        0 -> updatePrayerTimesLive()
+                        2 -> calendarBinding?.let { setupCalendarView(it) }
+                        3 -> settingsBinding?.let { setupSettingsView(it) }
+                    }
+                    true
+                } else {
+                    false
+                }
+            } finally {
+                isSyncingNav = false
+            }
+        }
+
+        binding.bottomNavigation.setOnItemReselectedListener { item ->
             when (item.itemId) {
-                R.id.nav_times -> {
-                    showScreen(Screen.TIMES)
-                    true
-                }
-                R.id.nav_qibla -> {
-                    showScreen(Screen.QIBLA)
-                    true
-                }
-                R.id.nav_calendar -> {
-                    showScreen(Screen.CALENDAR)
-                    true
-                }
-                R.id.nav_settings -> {
-                    showScreen(Screen.SETTINGS)
-                    true
-                }
-                else -> false
+                R.id.nav_times -> timesBinding?.root?.smoothScrollTo(0, 0)
+                R.id.nav_qibla -> qiblaBinding?.root?.smoothScrollTo(0, 0)
+                R.id.nav_calendar -> calendarBinding?.root?.smoothScrollTo(0, 0)
+                R.id.nav_settings -> settingsBinding?.root?.smoothScrollTo(0, 0)
             }
         }
     }
@@ -443,7 +605,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                         navigateBackFromSubscreen()
                     }
                     Screen.QIBLA, Screen.CALENDAR, Screen.SETTINGS -> {
-                        binding.bottomNavigation.selectedItemId = R.id.nav_times
                         showScreen(Screen.TIMES)
                     }
                     Screen.TIMES -> {
@@ -457,96 +618,102 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     private fun navigateBackFromSubscreen() {
         IosHaptics.selectionTick(this)
-        val currentView = binding.fragmentContainer.getChildAt(0)
-        if (currentView != null) {
-            IosAnimationHelper.slideOutToRight(currentView) {
-                showScreen(previousScreen)
+        val currentView = binding.subScreenContainer.getChildAt(0)
+        val returnScreen = if (previousScreen == Screen.SUB_CALCULATION || previousScreen == Screen.SUB_LOCATION) {
+            when (binding.viewPager.currentItem) {
+                0 -> Screen.TIMES
+                1 -> Screen.QIBLA
+                2 -> Screen.CALENDAR
+                3 -> Screen.SETTINGS
+                else -> Screen.TIMES
             }
         } else {
-            showScreen(previousScreen)
+            previousScreen
+        }
+
+        val dismissAction = {
+            binding.subScreenContainer.removeAllViews()
+            binding.subScreenContainer.visibility = View.GONE
+            binding.bottomNavigation.visibility = View.VISIBLE
+            binding.navDivider.visibility = View.VISIBLE
+            binding.viewPager.isUserInputEnabled = true
+            showScreen(returnScreen, smoothScroll = false)
+        }
+
+        if (currentView != null) {
+            IosAnimationHelper.slideOutToRight(currentView) {
+                dismissAction()
+            }
+        } else {
+            dismissAction()
         }
     }
 
-    private fun showScreen(screen: Screen) {
-        if (currentScreen != screen) {
-            previousScreen = currentScreen
-        }
-        currentScreen = screen
-        updateContainerBottomPadding()
-        binding.fragmentContainer.removeAllViews()
-
-        // Battery optimization: Scope sensors strictly to Qibla screen
-        if (screen == Screen.QIBLA) {
-            startCompassSensors()
-        } else {
-            stopCompassSensors()
-        }
-
+    private fun showScreen(screen: Screen, smoothScroll: Boolean = true) {
         when (screen) {
-            Screen.TIMES -> {
-                binding.bottomNavigation.visibility = View.VISIBLE
-                binding.navDivider.visibility = View.VISIBLE
-                if (timesBinding == null) {
-                    timesBinding = FragmentTimesBinding.inflate(layoutInflater, binding.fragmentContainer, false)
-                    setupTimesView(timesBinding!!)
+            Screen.TIMES, Screen.QIBLA, Screen.CALENDAR, Screen.SETTINGS -> {
+                if (binding.subScreenContainer.visibility == View.VISIBLE) {
+                    binding.subScreenContainer.removeAllViews()
+                    binding.subScreenContainer.visibility = View.GONE
+                    binding.bottomNavigation.visibility = View.VISIBLE
+                    binding.navDivider.visibility = View.VISIBLE
+                    binding.viewPager.isUserInputEnabled = true
                 }
-                binding.fragmentContainer.addView(timesBinding!!.root)
-                IosAnimationHelper.tabCrossfade(timesBinding!!.root)
-                updatePrayerTimesLive()
-            }
-            Screen.QIBLA -> {
-                binding.bottomNavigation.visibility = View.VISIBLE
-                binding.navDivider.visibility = View.VISIBLE
-                if (qiblaBinding == null) {
-                    qiblaBinding = FragmentQiblaBinding.inflate(layoutInflater, binding.fragmentContainer, false)
-                    setupQiblaView(qiblaBinding!!)
+
+                val targetPage = when (screen) {
+                    Screen.TIMES -> 0
+                    Screen.QIBLA -> 1
+                    Screen.CALENDAR -> 2
+                    Screen.SETTINGS -> 3
+                    else -> 0
                 }
-                binding.fragmentContainer.addView(qiblaBinding!!.root)
-                IosAnimationHelper.tabCrossfade(qiblaBinding!!.root)
-                updateQiblaView(qiblaBinding!!)
-                // Trigger smooth circling calibration animation on entering Qibla
-                qiblaBinding?.compassView?.playCalibrationSpinAnimation()
-            }
-            Screen.CALENDAR -> {
-                binding.bottomNavigation.visibility = View.VISIBLE
-                binding.navDivider.visibility = View.VISIBLE
-                if (calendarBinding == null) {
-                    calendarBinding = FragmentCalendarBinding.inflate(layoutInflater, binding.fragmentContainer, false)
-                    setupCalendarView(calendarBinding!!)
+
+                if (binding.viewPager.currentItem != targetPage) {
+                    binding.viewPager.setCurrentItem(targetPage, smoothScroll)
+                } else {
+                    onMainPageSelected(targetPage)
                 }
-                binding.fragmentContainer.addView(calendarBinding!!.root)
-                IosAnimationHelper.tabCrossfade(calendarBinding!!.root)
-                setupCalendarView(calendarBinding!!)
-            }
-            Screen.SETTINGS -> {
-                binding.bottomNavigation.visibility = View.VISIBLE
-                binding.navDivider.visibility = View.VISIBLE
-                if (settingsBinding == null) {
-                    settingsBinding = FragmentSettingsBinding.inflate(layoutInflater, binding.fragmentContainer, false)
-                    setupSettingsView(settingsBinding!!)
-                }
-                binding.fragmentContainer.addView(settingsBinding!!.root)
-                IosAnimationHelper.tabCrossfade(settingsBinding!!.root)
-                setupSettingsView(settingsBinding!!)
             }
             Screen.SUB_CALCULATION -> {
+                if (currentScreen != Screen.SUB_CALCULATION) {
+                    previousScreen = currentScreen
+                }
+                currentScreen = Screen.SUB_CALCULATION
+                stopCompassSensors()
+                binding.viewPager.isUserInputEnabled = false
                 binding.bottomNavigation.visibility = View.GONE
                 binding.navDivider.visibility = View.GONE
+
                 if (calcBinding == null) {
-                    calcBinding = FragmentCalculationBinding.inflate(layoutInflater, binding.fragmentContainer, false)
+                    calcBinding = FragmentCalculationBinding.inflate(layoutInflater, binding.subScreenContainer, false)
                 }
-                binding.fragmentContainer.addView(calcBinding!!.root)
-                IosAnimationHelper.slideInFromRight(calcBinding!!.root)
+                val subView = calcBinding!!.root
+                (subView.parent as? ViewGroup)?.removeView(subView)
+                binding.subScreenContainer.removeAllViews()
+                binding.subScreenContainer.addView(subView)
+                binding.subScreenContainer.visibility = View.VISIBLE
+                IosAnimationHelper.slideInFromRight(subView)
                 setupCalculationView(calcBinding!!)
             }
             Screen.SUB_LOCATION -> {
+                if (currentScreen != Screen.SUB_LOCATION) {
+                    previousScreen = currentScreen
+                }
+                currentScreen = Screen.SUB_LOCATION
+                stopCompassSensors()
+                binding.viewPager.isUserInputEnabled = false
                 binding.bottomNavigation.visibility = View.GONE
                 binding.navDivider.visibility = View.GONE
+
                 if (locBinding == null) {
-                    locBinding = FragmentLocationBinding.inflate(layoutInflater, binding.fragmentContainer, false)
+                    locBinding = FragmentLocationBinding.inflate(layoutInflater, binding.subScreenContainer, false)
                 }
-                binding.fragmentContainer.addView(locBinding!!.root)
-                IosAnimationHelper.slideInFromRight(locBinding!!.root)
+                val subView = locBinding!!.root
+                (subView.parent as? ViewGroup)?.removeView(subView)
+                binding.subScreenContainer.removeAllViews()
+                binding.subScreenContainer.addView(subView)
+                binding.subScreenContainer.visibility = View.VISIBLE
+                IosAnimationHelper.slideInFromRight(subView)
                 setupLocationView(locBinding!!)
             }
         }
@@ -605,6 +772,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     private var lastReportedPrayer: String? = null
 
+    private fun refreshAllPages() {
+        updatePrayerTimesLive()
+        qiblaBinding?.let { updateQiblaView(it) }
+        calendarBinding?.let { setupCalendarView(it) }
+        settingsBinding?.let { setupSettingsView(it) }
+    }
+
     private fun updatePrayerTimesLive() {
         val city = prefs.getCityLocation()
         val schedule = AstronomicalCalculator.calculate(
@@ -612,12 +786,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             date = Date(),
             authority = prefs.authority,
             madhab = prefs.madhab,
-            adjustmentsMinutes = prefs.getAllAdjustments()
+            adjustmentsMinutes = prefs.getAllAdjustments(),
+            highLatitudeRule = prefs.highLatitudeRule
         )
 
         // Haptic feedback on natural live prayer transition
         if (lastReportedPrayer != null && lastReportedPrayer != schedule.currentPrayer) {
             IosHaptics.successFeedback(this)
+            calendarBinding?.let { setupCalendarView(it) }
         }
         lastReportedPrayer = schedule.currentPrayer
 
@@ -736,6 +912,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         updateCalculationPreview(cb)
         populateCalculationAuthorities(cb)
         setupAsrToggle(cb)
+        setupHighLatitudeRule(cb)
     }
 
     private fun updateCalculationPreview(cb: FragmentCalculationBinding) {
@@ -745,7 +922,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             date = Date(),
             authority = prefs.authority,
             madhab = prefs.madhab,
-            adjustmentsMinutes = prefs.getAllAdjustments()
+            adjustmentsMinutes = prefs.getAllAdjustments(),
+            highLatitudeRule = prefs.highLatitudeRule
         )
 
         cb.tvCalcPreviewCity.text = "${prefs.authority.name} Preview (${city.name})"
@@ -776,7 +954,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 prefs.authority = auth
                 populateCalculationAuthorities(cb)
                 updateCalculationPreview(cb)
-                updatePrayerTimesLive()
+                refreshAllPages()
                 if (prefs.prayerRemindersEnabled) {
                     PrayerAlarmScheduler.scheduleNextPrayerAlarms(this)
                 }
@@ -788,56 +966,171 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     private fun setupAsrToggle(cb: FragmentCalculationBinding) {
         val isHanafi = prefs.madhab == Madhab.HANAFI
-        updateAsrToggleUI(cb, isHanafi)
+        updateAsrToggleUI(cb, isHanafi, animate = false)
 
         cb.btnAsrStandard.setOnClickListener {
-            IosHaptics.selectionTick(this)
-            prefs.madhab = Madhab.STANDARD
-            updateAsrToggleUI(cb, false)
-            updateCalculationPreview(cb)
-            updatePrayerTimesLive()
-            if (prefs.prayerRemindersEnabled) {
-                PrayerAlarmScheduler.scheduleNextPrayerAlarms(this)
+            if (prefs.madhab != Madhab.STANDARD) {
+                IosHaptics.selectionTick(this)
+                prefs.madhab = Madhab.STANDARD
+                updateAsrToggleUI(cb, false, animate = true)
+                updateCalculationPreview(cb)
+                refreshAllPages()
+                if (prefs.prayerRemindersEnabled) {
+                    PrayerAlarmScheduler.scheduleNextPrayerAlarms(this)
+                }
             }
         }
 
         cb.btnAsrHanafi.setOnClickListener {
-            IosHaptics.selectionTick(this)
-            prefs.madhab = Madhab.HANAFI
-            updateAsrToggleUI(cb, true)
-            updateCalculationPreview(cb)
-            updatePrayerTimesLive()
-            if (prefs.prayerRemindersEnabled) {
-                PrayerAlarmScheduler.scheduleNextPrayerAlarms(this)
+            if (prefs.madhab != Madhab.HANAFI) {
+                IosHaptics.selectionTick(this)
+                prefs.madhab = Madhab.HANAFI
+                updateAsrToggleUI(cb, true, animate = true)
+                updateCalculationPreview(cb)
+                refreshAllPages()
+                if (prefs.prayerRemindersEnabled) {
+                    PrayerAlarmScheduler.scheduleNextPrayerAlarms(this)
+                }
             }
         }
     }
 
-    private fun updateAsrToggleUI(cb: FragmentCalculationBinding, isHanafi: Boolean) {
-        val isNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        val activeBg = ContextCompat.getColor(this, if (isNight) R.color.pill_active else R.color.card_dark)
-        val activeTextColor = ContextCompat.getColor(this, R.color.text_white)
-        val inactiveTextColor = ContextCompat.getColor(this, R.color.text_secondary)
+    private fun updateAsrToggleUI(cb: FragmentCalculationBinding, isHanafi: Boolean, animate: Boolean = false) {
+        val selectedTextColor = ContextCompat.getColor(this, R.color.segmented_text_selected)
+        val unselectedTextColor = ContextCompat.getColor(this, R.color.segmented_text_unselected)
 
-        if (isHanafi) {
-            cb.btnAsrStandard.setBackgroundColor(Color.TRANSPARENT)
-            cb.btnAsrStandard.setTextColor(inactiveTextColor)
+        val runSlide = {
+            val totalWidth = cb.containerAsrSegmented.width - cb.containerAsrSegmented.paddingLeft - cb.containerAsrSegmented.paddingRight
+            if (totalWidth > 0) {
+                val halfWidth = totalWidth / 2
+                val lp = cb.indicatorAsrPill.layoutParams
+                if (lp.width != halfWidth) {
+                    lp.width = halfWidth
+                    cb.indicatorAsrPill.layoutParams = lp
+                }
+                val targetX = if (isHanafi) halfWidth.toFloat() else 0f
+                if (animate) {
+                    cb.indicatorAsrPill.animate()
+                        .translationX(targetX)
+                        .setDuration(260)
+                        .setInterpolator(PathInterpolator(0.25f, 0.1f, 0.25f, 1.0f))
+                        .start()
 
-            cb.btnAsrHanafi.setBackgroundResource(R.drawable.bg_pill_button)
-            cb.btnAsrHanafi.setBackgroundColor(activeBg)
-            cb.btnAsrHanafi.setTextColor(activeTextColor)
-
-            cb.tvAsrExplanation.text = "Shadow length equals 2× the object (Hanafi school)."
-        } else {
-            cb.btnAsrStandard.setBackgroundResource(R.drawable.bg_pill_button)
-            cb.btnAsrStandard.setBackgroundColor(activeBg)
-            cb.btnAsrStandard.setTextColor(activeTextColor)
-
-            cb.btnAsrHanafi.setBackgroundColor(Color.TRANSPARENT)
-            cb.btnAsrHanafi.setTextColor(inactiveTextColor)
-
-            cb.tvAsrExplanation.text = "Shadow length equals 1× the object (Shafi'i, Maliki, Hanbali)."
+                    animateTextColor(cb.btnAsrStandard, if (!isHanafi) selectedTextColor else unselectedTextColor)
+                    animateTextColor(cb.btnAsrHanafi, if (isHanafi) selectedTextColor else unselectedTextColor)
+                } else {
+                    cb.indicatorAsrPill.animate().cancel()
+                    cb.indicatorAsrPill.translationX = targetX
+                    cb.btnAsrStandard.setTextColor(if (!isHanafi) selectedTextColor else unselectedTextColor)
+                    cb.btnAsrHanafi.setTextColor(if (isHanafi) selectedTextColor else unselectedTextColor)
+                }
+            }
         }
+
+        if (cb.containerAsrSegmented.width == 0) {
+            cb.containerAsrSegmented.post { runSlide() }
+        } else {
+            runSlide()
+        }
+
+        val newExplanation = if (isHanafi) {
+            "Shadow length equals 2× the object (Hanafi school)."
+        } else {
+            "Shadow length equals 1× the object (Shafi'i, Maliki, Hanbali)."
+        }
+
+        if (cb.tvAsrExplanation.text != newExplanation) {
+            if (animate) {
+                cb.tvAsrExplanation.animate()
+                    .alpha(0f)
+                    .setDuration(120)
+                    .withEndAction {
+                        cb.tvAsrExplanation.text = newExplanation
+                        cb.tvAsrExplanation.animate().alpha(1f).setDuration(160).start()
+                    }
+                    .start()
+            } else {
+                cb.tvAsrExplanation.alpha = 1f
+                cb.tvAsrExplanation.text = newExplanation
+            }
+        }
+    }
+
+    private fun animateTextColor(textView: TextView, targetColor: Int) {
+        val startColor = textView.currentTextColor
+        if (startColor == targetColor) return
+        ValueAnimator.ofArgb(startColor, targetColor).apply {
+            duration = 200
+            addUpdateListener { animator ->
+                textView.setTextColor(animator.animatedValue as Int)
+            }
+            start()
+        }
+    }
+
+    private fun setupHighLatitudeRule(cb: FragmentCalculationBinding) {
+        cb.tvCalcHighLatVal.text = prefs.highLatitudeRule.title
+
+        IosAnimationHelper.attachSpringPress(cb.cardHighLatitude, targetScale = 0.98f) {
+            IosHaptics.selectionTick(this)
+            showHighLatitudeRuleDialog(cb)
+        }
+    }
+
+    private fun showHighLatitudeRuleDialog(cb: FragmentCalculationBinding) {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val dialogView = layoutInflater.inflate(R.layout.dialog_high_latitude, null)
+        dialog.setContentView(dialogView)
+
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(
+                (resources.displayMetrics.widthPixels * 0.92).toInt(),
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val rowAngle = dialogView.findViewById<View>(R.id.row_rule_angle)
+        val rowMiddle = dialogView.findViewById<View>(R.id.row_rule_middle)
+        val rowSeventh = dialogView.findViewById<View>(R.id.row_rule_seventh)
+
+        val ivCheckAngle = dialogView.findViewById<ImageView>(R.id.iv_check_angle)
+        val ivCheckMiddle = dialogView.findViewById<ImageView>(R.id.iv_check_middle)
+        val ivCheckSeventh = dialogView.findViewById<ImageView>(R.id.iv_check_seventh)
+
+        fun updateChecks() {
+            val current = prefs.highLatitudeRule
+            ivCheckAngle.visibility = if (current == HighLatitudeRule.TWILIGHT_ANGLE) View.VISIBLE else View.GONE
+            ivCheckMiddle.visibility = if (current == HighLatitudeRule.MIDDLE_OF_THE_NIGHT) View.VISIBLE else View.GONE
+            ivCheckSeventh.visibility = if (current == HighLatitudeRule.SEVENTH_OF_THE_NIGHT) View.VISIBLE else View.GONE
+        }
+        updateChecks()
+
+        fun selectRule(rule: HighLatitudeRule) {
+            IosHaptics.selectionTick(this)
+            prefs.highLatitudeRule = rule
+            cb.tvCalcHighLatVal.text = rule.title
+            updateChecks()
+            updateCalculationPreview(cb)
+            refreshAllPages()
+            if (prefs.prayerRemindersEnabled) {
+                PrayerAlarmScheduler.scheduleNextPrayerAlarms(this)
+            }
+            dialog.dismiss()
+        }
+
+        IosAnimationHelper.attachSpringPress(rowAngle, targetScale = 0.98f) {
+            selectRule(HighLatitudeRule.TWILIGHT_ANGLE)
+        }
+        IosAnimationHelper.attachSpringPress(rowMiddle, targetScale = 0.98f) {
+            selectRule(HighLatitudeRule.MIDDLE_OF_THE_NIGHT)
+        }
+        IosAnimationHelper.attachSpringPress(rowSeventh, targetScale = 0.98f) {
+            selectRule(HighLatitudeRule.SEVENTH_OF_THE_NIGHT)
+        }
+
+        dialog.show()
     }
 
     // ==========================================
@@ -1003,7 +1296,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                                 runOnUiThread {
                                     prefs.cityName = "$locality, $country"
                                     prefs.authority = AstronomicalCalculator.getRecommendedAuthority(userLat, userLng, countryCode)
-                                    updatePrayerTimesLive()
+                                    refreshAllPages()
                                     locBinding?.let {
                                         setupLocationView(it)
                                         updateSuggestedMethodCard(it)
@@ -1026,7 +1319,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                             prefs.cityName = "${String.format(Locale.US, "%.2f°", userLat)}, ${String.format(Locale.US, "%.2f°", userLng)}"
                             prefs.authority = AstronomicalCalculator.getRecommendedAuthority(userLat, userLng, null)
                         }
-                        updatePrayerTimesLive()
+                        refreshAllPages()
                         locBinding?.let {
                             setupLocationView(it)
                             updateSuggestedMethodCard(it)
@@ -1036,7 +1329,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 } catch (_: Exception) {
                     prefs.cityName = "${String.format(Locale.US, "%.2f°", userLat)}, ${String.format(Locale.US, "%.2f°", userLng)}"
                     prefs.authority = AstronomicalCalculator.getRecommendedAuthority(userLat, userLng, null)
-                    updatePrayerTimesLive()
+                    refreshAllPages()
                     locBinding?.let {
                         setupLocationView(it)
                         updateSuggestedMethodCard(it)
@@ -1051,8 +1344,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private fun updateSuggestedMethodCard(lb: FragmentLocationBinding) {
         val city = prefs.getCityLocation()
         lb.tvSuggestedMethodTitle.text = "Suggested method applied"
-        val lat = String.format(Locale.US, "%.2f° N", city.coordinates.latitude)
-        val lng = String.format(Locale.US, "%.2f° W", abs(city.coordinates.longitude))
+        val latDir = if (city.coordinates.latitude >= 0) "N" else "S"
+        val lngDir = if (city.coordinates.longitude >= 0) "E" else "W"
+        val lat = String.format(Locale.US, "%.2f° %s", abs(city.coordinates.latitude), latDir)
+        val lng = String.format(Locale.US, "%.2f° %s", abs(city.coordinates.longitude), lngDir)
         lb.tvSuggestedMethodDesc.text = "${city.defaultAuthority.name} is recommended for ${city.name}. $lat, $lng"
     }
 
@@ -1164,7 +1459,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         populateSavedLocations(lb)
         updateSuggestedMethodCard(lb)
         updateMapCard(lb)
-        updatePrayerTimesLive()
+        refreshAllPages()
         if (prefs.prayerRemindersEnabled) {
             PrayerAlarmScheduler.scheduleNextPrayerAlarms(this)
         }
@@ -1374,20 +1669,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
 
         // Appearance toggle: Auto, Light, Dark
-        setupSegmentedToggle(
-            buttons = listOf(sb.btnThemeAuto, sb.btnThemeLight, sb.btnThemeDark),
-            labels = listOf("Auto", "Light", "Dark"),
-            selected = prefs.appearanceMode
-        ) { selectedMode ->
-            if (!prefs.appearanceMode.equals(selectedMode, ignoreCase = true)) {
-                prefs.appearanceMode = selectedMode
-                when (selectedMode) {
-                    "Light" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
-                    "Dark" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
-                    else -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
-                }
-            }
-        }
+        setupThemeToggle(sb)
 
         // About Section: Version & GitHub Profile
         val versionName = try {
@@ -1424,53 +1706,76 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         IosAnimationHelper.attachSpringPress(sb.rowSettingsGithub, targetScale = 0.98f) { openGithubAction() }
     }
 
-    private fun setupSegmentedToggle(
-        buttons: List<TextView>,
-        labels: List<String>,
-        selected: String,
-        onSelected: (String) -> Unit
-    ) {
-        val isNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        val activeBg = ContextCompat.getColor(this, if (isNight) R.color.pill_active else R.color.card_dark)
-        val activeTextColor = ContextCompat.getColor(this, R.color.text_white)
-        val inactiveTextColor = ContextCompat.getColor(this, R.color.text_secondary)
+    private fun setupThemeToggle(sb: FragmentSettingsBinding) {
+        updateThemeToggleUI(sb, prefs.appearanceMode, animate = false)
 
-        fun refreshUI(current: String, animate: Boolean = false) {
-            for (i in buttons.indices) {
-                val btn = buttons[i]
-                val label = labels[i]
-                val isSelected = label.equals(current, ignoreCase = true)
-                if (isSelected) {
-                    btn.setBackgroundResource(R.drawable.bg_pill_button)
-                    btn.setBackgroundColor(activeBg)
-                    btn.setTextColor(activeTextColor)
-                    if (animate) {
-                        btn.scaleX = 0.92f
-                        btn.scaleY = 0.92f
-                        btn.animate()
-                            .scaleX(1.0f)
-                            .scaleY(1.0f)
-                            .setDuration(220)
-                            .setInterpolator(IosAnimationHelper.IOS_OVERSHOOT)
-                            .start()
+        val buttons = listOf(sb.btnThemeAuto, sb.btnThemeLight, sb.btnThemeDark)
+        val modes = listOf("Auto", "Light", "Dark")
+
+        for (i in buttons.indices) {
+            val btn = buttons[i]
+            val mode = modes[i]
+            btn.setOnClickListener {
+                if (!prefs.appearanceMode.equals(mode, ignoreCase = true)) {
+                    IosHaptics.selectionTick(this)
+                    prefs.appearanceMode = mode
+                    updateThemeToggleUI(sb, mode, animate = true)
+                    Handler(Looper.getMainLooper()).postDelayed({
+                        when (mode) {
+                            "Light" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
+                            "Dark" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+                            else -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+                        }
+                    }, 240L)
+                }
+            }
+        }
+    }
+
+    private fun updateThemeToggleUI(sb: FragmentSettingsBinding, currentMode: String, animate: Boolean = false) {
+        val selectedTextColor = ContextCompat.getColor(this, R.color.segmented_text_selected)
+        val unselectedTextColor = ContextCompat.getColor(this, R.color.segmented_text_unselected)
+        val buttons = listOf(sb.btnThemeAuto, sb.btnThemeLight, sb.btnThemeDark)
+        val modes = listOf("Auto", "Light", "Dark")
+        val selectedIndex = modes.indexOfFirst { it.equals(currentMode, ignoreCase = true) }.coerceAtLeast(0)
+
+        val runSlide = {
+            val totalWidth = sb.containerThemeSegmented.width - sb.containerThemeSegmented.paddingLeft - sb.containerThemeSegmented.paddingRight
+            if (totalWidth > 0) {
+                val segWidth = totalWidth / 3
+                val lp = sb.indicatorThemePill.layoutParams
+                if (lp.width != segWidth) {
+                    lp.width = segWidth
+                    sb.indicatorThemePill.layoutParams = lp
+                }
+                val targetX = (selectedIndex * segWidth).toFloat()
+
+                if (animate) {
+                    sb.indicatorThemePill.animate()
+                        .translationX(targetX)
+                        .setDuration(260)
+                        .setInterpolator(PathInterpolator(0.25f, 0.1f, 0.25f, 1.0f))
+                        .start()
+
+                    for (i in buttons.indices) {
+                        val isSel = i == selectedIndex
+                        animateTextColor(buttons[i], if (isSel) selectedTextColor else unselectedTextColor)
                     }
                 } else {
-                    btn.setBackgroundColor(Color.TRANSPARENT)
-                    btn.setTextColor(inactiveTextColor)
+                    sb.indicatorThemePill.animate().cancel()
+                    sb.indicatorThemePill.translationX = targetX
+                    for (i in buttons.indices) {
+                        val isSel = i == selectedIndex
+                        buttons[i].setTextColor(if (isSel) selectedTextColor else unselectedTextColor)
+                    }
                 }
             }
         }
 
-        refreshUI(selected, animate = false)
-
-        for (i in buttons.indices) {
-            val btn = buttons[i]
-            val label = labels[i]
-            IosAnimationHelper.attachSpringPress(btn, targetScale = 0.94f) {
-                IosHaptics.selectionTick(this)
-                refreshUI(label, animate = true)
-                onSelected(label)
-            }
+        if (sb.containerThemeSegmented.width == 0) {
+            sb.containerThemeSegmented.post { runSlide() }
+        } else {
+            runSlide()
         }
     }
 
@@ -1508,7 +1813,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             date = Date(),
             authority = prefs.authority,
             madhab = prefs.madhab,
-            adjustmentsMinutes = emptyMap()
+            adjustmentsMinutes = emptyMap(),
+            highLatitudeRule = prefs.highLatitudeRule
         )
 
         fun updateRow(index: Int, offset: Int) {
@@ -1574,8 +1880,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         IosAnimationHelper.attachSpringPress(btnDone, targetScale = 0.96f) {
             IosHaptics.successFeedback(this)
             dialog.dismiss()
-            settingsBinding?.let { setupSettingsView(it) }
-            updatePrayerTimesLive()
+            refreshAllPages()
             if (prefs.prayerRemindersEnabled) {
                 PrayerAlarmScheduler.scheduleNextPrayerAlarms(this)
             }
@@ -1855,12 +2160,61 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private fun setupCalendarView(calb: FragmentCalendarBinding) {
         val city = prefs.getCityLocation()
         val cal = Calendar.getInstance()
-        calb.tvCalHijriHeader.text = "Safar 1448H · ${SimpleDateFormat("MMMM yyyy", Locale.US).format(cal.time)}"
+        val today = Date()
+
+        val todayHijri = com.azan.reminder.core.HijriCalendarHelper.getHijriDate(today)
+        calb.tvCalHijriHeader.text = "${todayHijri.monthName} ${todayHijri.year}H · ${SimpleDateFormat("MMMM yyyy", Locale.US).format(cal.time)}"
+
+        val upcomingEvents = com.azan.reminder.core.HijriCalendarHelper.getNextUpcomingEvents(today, count = 2)
+
+        if (upcomingEvents.isNotEmpty()) {
+            val ev1 = upcomingEvents[0]
+            calb.tvCalEvent1Title.text = ev1.title
+            calb.tvCalEvent1Gregorian.text = ev1.subtitle
+            calb.tvCalEvent1Hijri.text = ev1.hijriDateText
+            calb.rowCalEvent1.visibility = View.VISIBLE
+        } else {
+            calb.rowCalEvent1.visibility = View.GONE
+        }
+
+        if (upcomingEvents.size > 1) {
+            val ev2 = upcomingEvents[1]
+            calb.tvCalEvent2Title.text = ev2.title
+            calb.tvCalEvent2Gregorian.text = ev2.subtitle
+            calb.tvCalEvent2Hijri.text = ev2.hijriDateText
+            calb.rowCalEvent2.visibility = View.VISIBLE
+            calb.dividerCalEvents.visibility = View.VISIBLE
+        } else {
+            calb.rowCalEvent2.visibility = View.GONE
+            calb.dividerCalEvents.visibility = View.GONE
+        }
 
         calb.containerCalendarDays.removeAllViews()
 
         val dayFormat = SimpleDateFormat("EEE", Locale.US)
         val monthDayFormat = SimpleDateFormat("MMM d", Locale.US)
+
+        val todaySchedule = AstronomicalCalculator.calculate(
+            coordinates = city.coordinates,
+            date = Date(),
+            authority = prefs.authority,
+            madhab = prefs.madhab,
+            adjustmentsMinutes = prefs.getAllAdjustments(),
+            highLatitudeRule = prefs.highLatitudeRule
+        )
+
+        val highlightedPrayer = when (todaySchedule.currentPrayer.lowercase(Locale.US)) {
+            "fajr" -> "fajr"
+            "sunrise" -> "dhuhr"
+            "dhuhr" -> "dhuhr"
+            "asr" -> "asr"
+            "maghrib" -> "maghrib"
+            "isha" -> "isha"
+            else -> "dhuhr"
+        }
+
+        val highlightColor = ContextCompat.getColor(this, R.color.text_white)
+        val secondaryColor = ContextCompat.getColor(this, R.color.text_secondary)
 
         for (i in 0..6) {
             val dayCal = cal.clone() as Calendar
@@ -1871,7 +2225,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 date = dayCal.time,
                 authority = prefs.authority,
                 madhab = prefs.madhab,
-                adjustmentsMinutes = prefs.getAllAdjustments()
+                adjustmentsMinutes = prefs.getAllAdjustments(),
+                highLatitudeRule = prefs.highLatitudeRule
             )
 
             val dayBinding = ItemCalendarDayBinding.inflate(layoutInflater, calb.containerCalendarDays, false)
@@ -1883,6 +2238,24 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             dayBinding.tvCalAsr.text = previewFormat.format(schedule.asr)
             dayBinding.tvCalMaghrib.text = previewFormat.format(schedule.maghrib)
             dayBinding.tvCalIsha.text = previewFormat.format(schedule.isha)
+
+            val columns = mapOf(
+                "fajr" to dayBinding.tvCalFajr,
+                "dhuhr" to dayBinding.tvCalDhuhr,
+                "asr" to dayBinding.tvCalAsr,
+                "maghrib" to dayBinding.tvCalMaghrib,
+                "isha" to dayBinding.tvCalIsha
+            )
+
+            for ((key, tv) in columns) {
+                if (key == highlightedPrayer) {
+                    tv.setTextColor(highlightColor)
+                    tv.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                } else {
+                    tv.setTextColor(secondaryColor)
+                    tv.typeface = android.graphics.Typeface.DEFAULT
+                }
+            }
 
             dayBinding.dividerCalDay.visibility = if (i == 6) View.GONE else View.VISIBLE
 
