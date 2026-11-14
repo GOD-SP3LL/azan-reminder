@@ -41,7 +41,7 @@ Get the latest release APK directly:
 
 ### 🧭 Precision Qibla Compass & Calibration
 <p align="center">
-  <img src="docs/screenshots/qibla_finder.png" alt="Qibla Finder & Calibration" width="85%" />
+  <img src="docs/screenshots/qibla_finder.png" alt="Qibla Finder & Calibration" width="360" />
 </p>
 
 ### 📱 Native Android Home Screen Widgets (4x2 & 2x2)
