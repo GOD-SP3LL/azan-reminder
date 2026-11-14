@@ -34,9 +34,17 @@ Get the latest release APK directly:
 
 ## 📸 Screenshots
 
+### ☀️ Light Mode
+
 | **Prayer Times** | **Qibla Compass** | **Prayer Calendar** | **Settings** |
 | :---: | :---: | :---: | :---: |
-| <img src="docs/screenshots/times_light.png" alt="Prayer Times Screen" width="220" /> | <img src="docs/screenshots/qibla_light.png" alt="Qibla Compass Screen" width="220" /> | <img src="docs/screenshots/calendar_light.png" alt="Prayer Calendar Screen" width="220" /> | <img src="docs/screenshots/settings_light.png" alt="Settings Screen" width="220" /> |
+| <img src="docs/screenshots/times_light.png" alt="Prayer Times (Light)" width="220" /> | <img src="docs/screenshots/qibla_light.png" alt="Qibla Compass (Light)" width="220" /> | <img src="docs/screenshots/calendar_light.png" alt="Prayer Calendar (Light)" width="220" /> | <img src="docs/screenshots/settings_light.png" alt="Settings (Light)" width="220" /> |
+
+### 🌙 Dark Mode
+
+| **Prayer Times** | **Qibla Compass** | **Prayer Calendar** | **Settings** |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/times_dark.png" alt="Prayer Times (Dark)" width="220" /> | <img src="docs/screenshots/qibla_dark.png" alt="Qibla Compass (Dark)" width="220" /> | <img src="docs/screenshots/calendar_dark.png" alt="Prayer Calendar (Dark)" width="220" /> | <img src="docs/screenshots/settings_dark.png" alt="Settings (Dark)" width="220" /> |
 
 ### 📱 Native Android Home Screen Widgets (4x2 & 2x2)
 <p align="center">
