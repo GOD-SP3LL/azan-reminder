@@ -34,15 +34,9 @@ Get the latest release APK directly:
 
 ## 📸 Screenshots
 
-### 📱 Application Screens
-<p align="center">
-  <img src="docs/screenshots/screens_showcase.png" alt="Azan Reminder App Screens" width="100%" />
-</p>
-
-### 🧭 Precision Qibla Compass & Calibration
-<p align="center">
-  <img src="docs/screenshots/qibla_finder.png" alt="Qibla Finder & Calibration" width="360" />
-</p>
+| **Prayer Times** | **Qibla Compass** | **Prayer Calendar** | **Settings** |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/times_light.png" alt="Prayer Times Screen" width="220" /> | <img src="docs/screenshots/qibla_light.png" alt="Qibla Compass Screen" width="220" /> | <img src="docs/screenshots/calendar_light.png" alt="Prayer Calendar Screen" width="220" /> | <img src="docs/screenshots/settings_light.png" alt="Settings Screen" width="220" /> |
 
 ### 📱 Native Android Home Screen Widgets (4x2 & 2x2)
 <p align="center">
