@@ -5,41 +5,124 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_background">
 
-    <!-- 1. NOW VIEW (Artwork + Active Prayer + Next Countdown) -->
+    <!-- 1. NOW VIEW (Modern Circular Countdown Card + Calligraphic Hero + Next Pill) -->
     <LinearLayout
         android:id="@+id/widget_layout_now"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
+        android:orientation="vertical"
         android:padding="12dp"
         android:visibility="visible">
 
-        <!-- Left Prayer Scene Graphic -->
-        <ImageView
-            android:id="@+id/widget_scene_image"
-            android:layout_width="116dp"
-            android:layout_height="match_parent"
-            android:contentDescription="Prayer Scene"
-            android:scaleType="fitCenter" />
+        <!-- Top Section: Counter Card on Left, Main Content on Right -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
 
-        <!-- Right Content -->
+            <!-- Left Circular Countdown Card -->
+            <LinearLayout
+                android:id="@+id/widget_now_left_card"
+                android:layout_width="112dp"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_widget_card_surface"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="5dp">
+
+                <!-- Circular Gauge Frame with Centered Countdown -->
+                <FrameLayout
+                    android:layout_width="72dp"
+                    android:layout_height="72dp">
+
+                    <ImageView
+                        android:id="@+id/widget_gauge_ring"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:contentDescription="Countdown Ring"
+                        android:scaleType="fitCenter" />
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:gravity="center"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/widget_gauge_time"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:includeFontPadding="false"
+                            android:text="20m"
+                            android:textColor="#FFFFFF"
+                            android:textSize="17sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/widget_gauge_label"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="1dp"
+                            android:includeFontPadding="false"
+                            android:text="until Dhuhr"
+                            android:textColor="#8E8E93"
+                            android:textSize="8.5sp" />
+                    </LinearLayout>
+                </FrameLayout>
+
+                <!-- Bottom Prayer Range Info (inside Counter Card, matching reference image) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/widget_left_current_info"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:includeFontPadding="false"
+                        android:letterSpacing="0.04"
+                        android:maxLines="1"
+                        android:text="SUNRISE 6:17 AM"
+                        android:textColor="#8E8E93"
+                        android:textSize="8sp" />
+
+                    <TextView
+                        android:id="@+id/widget_left_next_info"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="1dp"
+                        android:ellipsize="end"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:text="→ DHUHR 12:05 PM"
+                        android:textColor="#FFFFFF"
+                        android:textSize="8.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+
+        <!-- Right Content Section -->
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginStart="12dp"
             android:layout_weight="1"
-            android:gravity="center_vertical"
             android:orientation="vertical">
 
-            <!-- Top Row: Segmented Toggle [Now] [All Prayers] + English Name -->
+            <!-- Tier 1: Toggle Pills (Right-Aligned) -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
+                android:gravity="end"
                 android:orientation="horizontal">
 
-                <!-- Segmented Tabs -->
                 <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -52,114 +135,198 @@
                         android:layout_height="wrap_content"
                         android:background="@drawable/bg_widget_pill_active"
                         android:paddingHorizontal="10dp"
-                        android:paddingVertical="3dp"
+                        android:paddingVertical="3.5dp"
                         android:text="Now"
                         android:textColor="#FFFFFF"
-                        android:textSize="11sp"
+                        android:textSize="10.5sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/btn_now_tab_all"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="2dp"
+                        android:layout_marginStart="3dp"
                         android:paddingHorizontal="8dp"
-                        android:paddingVertical="3dp"
+                        android:paddingVertical="3.5dp"
                         android:text="All Prayers"
+                        android:textColor="#8E8E93"
+                        android:textSize="10.5sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Tier 2: Hero Current Prayer (English + Since on Left, Huge Arabic on Right) -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/widget_prayer_english"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:includeFontPadding="false"
+                        android:letterSpacing="0.12"
+                        android:text="SUNRISE"
+                        android:textColor="#F2B15A"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/widget_prayer_since"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2.5dp"
+                        android:includeFontPadding="false"
+                        android:text="Since 6:17 AM"
                         android:textColor="#8E8E93"
                         android:textSize="11sp" />
                 </LinearLayout>
 
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_weight="1" />
-
-                <!-- English Name (FAJR / DHUHR / ASR / MAGHRIB / ISHA) -->
                 <TextView
-                    android:id="@+id/widget_prayer_english"
+                    android:id="@+id/widget_prayer_arabic"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:letterSpacing="0.1"
-                    android:text="DHUHR"
-                    android:textColor="#8FD0FF"
-                    android:textSize="11sp"
+                    android:gravity="end"
+                    android:includeFontPadding="false"
+                    android:lineSpacingExtra="0dp"
+                    android:text="الشروق"
+                    android:textColor="#FFFFFF"
+                    android:textSize="33sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- Giant Arabic Prayer Name -->
-            <TextView
-                android:id="@+id/widget_prayer_arabic"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
-                android:gravity="end"
-                android:text="الظهر"
-                android:textColor="#FFFFFF"
-                android:textSize="32sp"
-                android:textStyle="bold" />
-
-            <!-- Next Prayer Row: [Arabic Next] [Next Time] [Countdown] -->
+            <!-- Tier 3: Next Prayer Card -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
-                android:gravity="end|center_vertical"
-                android:orientation="horizontal">
+                android:background="@drawable/bg_widget_next_card"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="5.5dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/widget_next_header"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:includeFontPadding="false"
+                        android:letterSpacing="0.08"
+                        android:text="DHUHR · UP NEXT"
+                        android:textColor="#8E8E93"
+                        android:textSize="8.5sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="1.5dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/widget_next_time"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:includeFontPadding="false"
+                            android:text="12:05 PM"
+                            android:textColor="#FFFFFF"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/widget_next_badge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_widget_badge_countdown"
+                            android:includeFontPadding="false"
+                            android:paddingHorizontal="6dp"
+                            android:paddingVertical="2dp"
+                            android:text="in 20m"
+                            android:textColor="#FFB340"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/widget_next_arabic"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="العصر"
-                    android:textColor="#D1D1D6"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/widget_next_time"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:text="6:09 PM"
-                    android:textColor="#8E8E93"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:id="@+id/widget_countdown"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:text="in 5h 6m"
+                    android:includeFontPadding="false"
+                    android:text="الظهر"
                     android:textColor="#FFFFFF"
-                    android:textSize="12sp"
+                    android:textSize="19sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- 4dp Progress Bar -->
-            <ProgressBar
-                android:id="@+id/widget_progress"
-                style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="match_parent"
-                android:layout_height="4dp"
-                android:layout_marginTop="6dp"
-                android:max="100"
-                android:progress="25"
-                android:progressBackgroundTint="#24FFFFFF"
-                android:progressTint="#8FD0FF" />
+            </LinearLayout>
+        </LinearLayout>
 
-            <!-- Footer: 6 Safar 1448H · New York, NY -->
+        <!-- Full-Width Bottom Footer Row (Date on Left below Counter Card, Location Pill on Right) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="5dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
             <TextView
-                android:id="@+id/widget_footer"
-                android:layout_width="match_parent"
+                android:id="@+id/widget_footer_date"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="5dp"
-                android:text="6 Safar 1448H · New York, NY"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="• 17 Jumada al-Thani 1448"
                 android:textColor="#8E8E93"
-                android:textSize="11sp" />
+                android:textSize="10.5sp" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_widget_location_pill"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="3.5dp">
+
+                <ImageView
+                    android:layout_width="11dp"
+                    android:layout_height="11dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_location_pin" />
+
+                <TextView
+                    android:id="@+id/widget_footer_city"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:includeFontPadding="false"
+                    android:text="Bengaluru"
+                    android:textColor="#FFFFFF"
+                    android:textSize="10.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 
-    <!-- 2. ALL PRAYERS VIEW (6-Prayer Schedule 2-Column Table) -->
+    <!-- 2. ALL PRAYERS VIEW (Dual-Column Layout with Calligraphy & Status Badges) -->
     <LinearLayout
         android:id="@+id/widget_layout_all"
         android:layout_width="match_parent"
@@ -168,42 +335,78 @@
         android:padding="12dp"
         android:visibility="gone">
 
-        <!-- Top Segmented Toggle: [Now] [All Prayers] -->
+        <!-- Tier 1: Dual-Anchored Header (Next Prayer Pill on Left, Toggle on Right) -->
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/btn_all_tab_now"
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:paddingHorizontal="8dp"
-                android:paddingVertical="3dp"
-                android:text="Now"
-                android:textColor="#8E8E93"
-                android:textSize="11sp" />
+                android:background="@drawable/bg_widget_next_footer_pill"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="9dp"
+                android:paddingVertical="3.5dp">
 
-            <TextView
-                android:id="@+id/btn_all_tab_all"
+                <TextView
+                    android:id="@+id/widget_all_header_countdown"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="Next: Fajr in 3h 12m"
+                    android:textColor="#FFB340"
+                    android:textSize="10.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <ImageView
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1"
+                android:contentDescription="@null"
+                android:visibility="invisible" />
+
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="2dp"
-                android:background="@drawable/bg_widget_pill_active"
-                android:paddingHorizontal="10dp"
-                android:paddingVertical="3dp"
-                android:text="All Prayers"
-                android:textColor="#FFFFFF"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/btn_all_tab_now"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="3.5dp"
+                    android:text="Now"
+                    android:textColor="#8E8E93"
+                    android:textSize="10.5sp" />
+
+                <TextView
+                    android:id="@+id/btn_all_tab_all"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="3dp"
+                    android:background="@drawable/bg_widget_pill_active"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="3.5dp"
+                    android:text="All Prayers"
+                    android:textColor="#FFFFFF"
+                    android:textSize="10.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
 
-        <!-- 2 Columns Timetable -->
+        <!-- Tier 2: 2-Column Schedule Grid (Fajr, Sunrise, Dhuhr | Divider | Asr, Maghrib, Isha) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginTop="6dp"
+            android:layout_marginVertical="2dp"
             android:layout_weight="1"
             android:gravity="center_vertical"
             android:orientation="horizontal">
@@ -211,249 +414,420 @@
             <!-- Left Column: Fajr, Sunrise, Dhuhr -->
             <LinearLayout
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
+                android:layout_height="match_parent"
                 android:layout_weight="1"
+                android:gravity="center_vertical"
                 android:orientation="vertical">
 
                 <!-- Fajr Row -->
-                <LinearLayout
-                    android:id="@+id/row_all_fajr"
+                <FrameLayout
                     android:layout_width="match_parent"
-                    android:layout_height="25dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="6dp">
+                    android:layout_height="28dp"
+                    android:layout_marginVertical="1.5dp">
 
-                    <TextView
-                        android:id="@+id/dot_all_fajr"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="4dp"
-                        android:text="●"
-                        android:textColor="#8FD0FF"
-                        android:textSize="9sp"
+                    <ImageView
+                        android:id="@+id/bg_all_fajr"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="@drawable/bg_widget_row_active"
                         android:visibility="gone" />
 
-                    <TextView
-                        android:id="@+id/name_all_fajr"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Fajr"
-                        android:textColor="#8E8E93"
-                        android:textSize="12sp" />
+                    <LinearLayout
+                        android:id="@+id/row_all_fajr"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="6dp">
 
-                    <TextView
-                        android:id="@+id/time_all_fajr"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="4:10 AM"
-                        android:textColor="#8E8E93"
-                        android:textSize="12sp" />
-                </LinearLayout>
+                        <TextView
+                            android:id="@+id/dot_all_fajr"
+                            android:layout_width="10dp"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:includeFontPadding="false"
+                            android:text="●"
+                            android:textColor="#F2B15A"
+                            android:textSize="8sp"
+                            android:visibility="invisible" />
+
+                        <TextView
+                            android:id="@+id/name_all_fajr"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:includeFontPadding="false"
+                            android:text="Fajr"
+                            android:textColor="#8E8E93"
+                            android:textSize="13.5sp" />
+
+                        <TextView
+                            android:id="@+id/arabic_all_fajr"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="5dp"
+                            android:layout_weight="1"
+                            android:includeFontPadding="false"
+                            android:text="الفجر"
+                            android:textColor="#6E6E73"
+                            android:textSize="12.5sp" />
+
+                        <TextView
+                            android:id="@+id/time_all_fajr"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:includeFontPadding="false"
+                            android:text="5:04 AM"
+                            android:textColor="#8E8E93"
+                            android:textSize="13.5sp" />
+                    </LinearLayout>
+                </FrameLayout>
 
                 <!-- Sunrise Row -->
-                <LinearLayout
-                    android:id="@+id/row_all_sunrise"
+                <FrameLayout
                     android:layout_width="match_parent"
-                    android:layout_height="25dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="6dp">
+                    android:layout_height="28dp"
+                    android:layout_marginVertical="1.5dp">
 
-                    <TextView
-                        android:id="@+id/dot_all_sunrise"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="4dp"
-                        android:text="●"
-                        android:textColor="#8FD0FF"
-                        android:textSize="9sp"
+                    <ImageView
+                        android:id="@+id/bg_all_sunrise"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="@drawable/bg_widget_row_active"
                         android:visibility="gone" />
 
-                    <TextView
-                        android:id="@+id/name_all_sunrise"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Sunrise"
-                        android:textColor="#8E8E93"
-                        android:textSize="12sp" />
+                    <LinearLayout
+                        android:id="@+id/row_all_sunrise"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="6dp">
 
-                    <TextView
-                        android:id="@+id/time_all_sunrise"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="5:43 AM"
-                        android:textColor="#8E8E93"
-                        android:textSize="12sp" />
-                </LinearLayout>
+                        <TextView
+                            android:id="@+id/dot_all_sunrise"
+                            android:layout_width="10dp"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:includeFontPadding="false"
+                            android:text="●"
+                            android:textColor="#F2B15A"
+                            android:textSize="8sp"
+                            android:visibility="invisible" />
+
+                        <TextView
+                            android:id="@+id/name_all_sunrise"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:includeFontPadding="false"
+                            android:text="Sunrise"
+                            android:textColor="#8E8E93"
+                            android:textSize="13.5sp" />
+
+                        <TextView
+                            android:id="@+id/arabic_all_sunrise"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="5dp"
+                            android:layout_weight="1"
+                            android:includeFontPadding="false"
+                            android:text="الشروق"
+                            android:textColor="#6E6E73"
+                            android:textSize="12.5sp" />
+
+                        <TextView
+                            android:id="@+id/time_all_sunrise"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:includeFontPadding="false"
+                            android:text="6:17 AM"
+                            android:textColor="#8E8E93"
+                            android:textSize="13.5sp" />
+                    </LinearLayout>
+                </FrameLayout>
 
                 <!-- Dhuhr Row -->
-                <LinearLayout
-                    android:id="@+id/row_all_dhuhr"
+                <FrameLayout
                     android:layout_width="match_parent"
-                    android:layout_height="25dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="6dp">
+                    android:layout_height="28dp"
+                    android:layout_marginVertical="1.5dp">
 
-                    <TextView
-                        android:id="@+id/dot_all_dhuhr"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="4dp"
-                        android:text="●"
-                        android:textColor="#8FD0FF"
-                        android:textSize="9sp"
+                    <ImageView
+                        android:id="@+id/bg_all_dhuhr"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="@drawable/bg_widget_row_active"
                         android:visibility="gone" />
 
-                    <TextView
-                        android:id="@+id/name_all_dhuhr"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Dhuhr"
-                        android:textColor="#8E8E93"
-                        android:textSize="12sp" />
+                    <LinearLayout
+                        android:id="@+id/row_all_dhuhr"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="6dp">
 
-                    <TextView
-                        android:id="@+id/time_all_dhuhr"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="1:03 PM"
-                        android:textColor="#8E8E93"
-                        android:textSize="12sp" />
-                </LinearLayout>
+                        <TextView
+                            android:id="@+id/dot_all_dhuhr"
+                            android:layout_width="10dp"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:includeFontPadding="false"
+                            android:text="●"
+                            android:textColor="#F2B15A"
+                            android:textSize="8sp"
+                            android:visibility="invisible" />
+
+                        <TextView
+                            android:id="@+id/name_all_dhuhr"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:includeFontPadding="false"
+                            android:text="Dhuhr"
+                            android:textColor="#8E8E93"
+                            android:textSize="13.5sp" />
+
+                        <TextView
+                            android:id="@+id/arabic_all_dhuhr"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="5dp"
+                            android:layout_weight="1"
+                            android:includeFontPadding="false"
+                            android:text="الظهر"
+                            android:textColor="#6E6E73"
+                            android:textSize="12.5sp" />
+
+                        <TextView
+                            android:id="@+id/time_all_dhuhr"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:includeFontPadding="false"
+                            android:text="12:05 PM"
+                            android:textColor="#8E8E93"
+                            android:textSize="13.5sp" />
+                    </LinearLayout>
+                </FrameLayout>
             </LinearLayout>
+
+            <!-- Subtle Vertical Divider (Allowed ImageView) -->
+            <ImageView
+                android:layout_width="1dp"
+                android:layout_height="match_parent"
+                android:layout_marginHorizontal="6dp"
+                android:layout_marginVertical="2dp"
+                android:background="#1AFFFFFF"
+                android:contentDescription="@null" />
 
             <!-- Right Column: Asr, Maghrib, Isha -->
             <LinearLayout
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
+                android:layout_height="match_parent"
                 android:layout_weight="1"
+                android:gravity="center_vertical"
                 android:orientation="vertical">
 
                 <!-- Asr Row -->
-                <LinearLayout
-                    android:id="@+id/row_all_asr"
+                <FrameLayout
                     android:layout_width="match_parent"
-                    android:layout_height="25dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="6dp">
+                    android:layout_height="28dp"
+                    android:layout_marginVertical="1.5dp">
 
-                    <TextView
-                        android:id="@+id/dot_all_asr"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="4dp"
-                        android:text="●"
-                        android:textColor="#8FD0FF"
-                        android:textSize="9sp"
+                    <ImageView
+                        android:id="@+id/bg_all_asr"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="@drawable/bg_widget_row_active"
                         android:visibility="gone" />
 
-                    <TextView
-                        android:id="@+id/name_all_asr"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Asr"
-                        android:textColor="#8E8E93"
-                        android:textSize="12sp" />
+                    <LinearLayout
+                        android:id="@+id/row_all_asr"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="6dp">
 
-                    <TextView
-                        android:id="@+id/time_all_asr"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="6:09 PM"
-                        android:textColor="#8E8E93"
-                        android:textSize="12sp" />
-                </LinearLayout>
+                        <TextView
+                            android:id="@+id/dot_all_asr"
+                            android:layout_width="10dp"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:includeFontPadding="false"
+                            android:text="●"
+                            android:textColor="#F2B15A"
+                            android:textSize="8sp"
+                            android:visibility="invisible" />
+
+                        <TextView
+                            android:id="@+id/name_all_asr"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:includeFontPadding="false"
+                            android:text="Asr"
+                            android:textColor="#8E8E93"
+                            android:textSize="13.5sp" />
+
+                        <TextView
+                            android:id="@+id/arabic_all_asr"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="5dp"
+                            android:layout_weight="1"
+                            android:includeFontPadding="false"
+                            android:text="العصر"
+                            android:textColor="#6E6E73"
+                            android:textSize="12.5sp" />
+
+                        <TextView
+                            android:id="@+id/time_all_asr"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:includeFontPadding="false"
+                            android:text="3:22 PM"
+                            android:textColor="#8E8E93"
+                            android:textSize="13.5sp" />
+                    </LinearLayout>
+                </FrameLayout>
 
                 <!-- Maghrib Row -->
-                <LinearLayout
-                    android:id="@+id/row_all_maghrib"
+                <FrameLayout
                     android:layout_width="match_parent"
-                    android:layout_height="25dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="6dp">
+                    android:layout_height="28dp"
+                    android:layout_marginVertical="1.5dp">
 
-                    <TextView
-                        android:id="@+id/dot_all_maghrib"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="4dp"
-                        android:text="●"
-                        android:textColor="#8FD0FF"
-                        android:textSize="9sp"
+                    <ImageView
+                        android:id="@+id/bg_all_maghrib"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="@drawable/bg_widget_row_active"
                         android:visibility="gone" />
 
-                    <TextView
-                        android:id="@+id/name_all_maghrib"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Maghrib"
-                        android:textColor="#8E8E93"
-                        android:textSize="12sp" />
+                    <LinearLayout
+                        android:id="@+id/row_all_maghrib"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="6dp">
 
-                    <TextView
-                        android:id="@+id/time_all_maghrib"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="8:22 PM"
-                        android:textColor="#8E8E93"
-                        android:textSize="12sp" />
-                </LinearLayout>
+                        <TextView
+                            android:id="@+id/dot_all_maghrib"
+                            android:layout_width="10dp"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:includeFontPadding="false"
+                            android:text="●"
+                            android:textColor="#F2B15A"
+                            android:textSize="8sp"
+                            android:visibility="invisible" />
+
+                        <TextView
+                            android:id="@+id/name_all_maghrib"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:includeFontPadding="false"
+                            android:text="Maghrib"
+                            android:textColor="#8E8E93"
+                            android:textSize="13.5sp" />
+
+                        <TextView
+                            android:id="@+id/arabic_all_maghrib"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="5dp"
+                            android:layout_weight="1"
+                            android:includeFontPadding="false"
+                            android:text="المغرب"
+                            android:textColor="#6E6E73"
+                            android:textSize="12.5sp" />
+
+                        <TextView
+                            android:id="@+id/time_all_maghrib"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:includeFontPadding="false"
+                            android:text="5:50 PM"
+                            android:textColor="#8E8E93"
+                            android:textSize="13.5sp" />
+                    </LinearLayout>
+                </FrameLayout>
 
                 <!-- Isha Row -->
-                <LinearLayout
-                    android:id="@+id/row_all_isha"
+                <FrameLayout
                     android:layout_width="match_parent"
-                    android:layout_height="25dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="6dp">
+                    android:layout_height="28dp"
+                    android:layout_marginVertical="1.5dp">
 
-                    <TextView
-                        android:id="@+id/dot_all_isha"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="4dp"
-                        android:text="●"
-                        android:textColor="#8FD0FF"
-                        android:textSize="9sp"
+                    <ImageView
+                        android:id="@+id/bg_all_isha"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="@drawable/bg_widget_row_active"
                         android:visibility="gone" />
 
-                    <TextView
-                        android:id="@+id/name_all_isha"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Isha"
-                        android:textColor="#8E8E93"
-                        android:textSize="12sp" />
+                    <LinearLayout
+                        android:id="@+id/row_all_isha"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="6dp">
 
-                    <TextView
-                        android:id="@+id/time_all_isha"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="9:54 PM"
-                        android:textColor="#8E8E93"
-                        android:textSize="12sp" />
-                </LinearLayout>
+                        <TextView
+                            android:id="@+id/dot_all_isha"
+                            android:layout_width="10dp"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:includeFontPadding="false"
+                            android:text="●"
+                            android:textColor="#F2B15A"
+                            android:textSize="8sp"
+                            android:visibility="invisible" />
+
+                        <TextView
+                            android:id="@+id/name_all_isha"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:includeFontPadding="false"
+                            android:text="Isha"
+                            android:textColor="#8E8E93"
+                            android:textSize="13.5sp" />
+
+                        <TextView
+                            android:id="@+id/arabic_all_isha"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="5dp"
+                            android:layout_weight="1"
+                            android:includeFontPadding="false"
+                            android:text="العشاء"
+                            android:textColor="#6E6E73"
+                            android:textSize="12.5sp" />
+
+                        <TextView
+                            android:id="@+id/time_all_isha"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:includeFontPadding="false"
+                            android:text="7:03 PM"
+                            android:textColor="#8E8E93"
+                            android:textSize="13.5sp" />
+                    </LinearLayout>
+                </FrameLayout>
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Bottom Footer: [Date · Hijri Date] [City Name] -->
+        <!-- Tier 3: Dual-Anchored Footer (Date on Left, Location Pill on Right) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="2dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -462,17 +836,41 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="July 21, 2026 · 6 Safar 1448H"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="Sun, Nov 15 · • 17 Jumada al-Thani 1448H"
                 android:textColor="#8E8E93"
-                android:textSize="11sp" />
+                android:textSize="10.5sp" />
 
-            <TextView
-                android:id="@+id/widget_all_footer_city"
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="New York, NY"
-                android:textColor="#8E8E93"
-                android:textSize="11sp" />
+                android:background="@drawable/bg_widget_location_pill"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="3.5dp">
+
+                <ImageView
+                    android:layout_width="11dp"
+                    android:layout_height="11dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_location_pin" />
+
+                <TextView
+                    android:id="@+id/widget_all_footer_city"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:ellipsize="end"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="Bengaluru, India"
+                    android:textColor="#FFFFFF"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 

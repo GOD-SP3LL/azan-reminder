@@ -7,8 +7,10 @@ import android.content.Intent
 import android.os.Build
 import com.azan.reminder.core.AstronomicalCalculator
 import com.azan.reminder.core.PrayerPreferences
+import com.azan.reminder.core.PrayerSchedule
 import java.util.Calendar
 import java.util.Date
+import java.util.Locale
 
 object PrayerAlarmScheduler {
 
@@ -16,14 +18,32 @@ object PrayerAlarmScheduler {
     const val EXTRA_PRAYER_KEY = "extra_prayer_key"
     const val EXTRA_IS_REMINDER = "extra_is_reminder"
 
-    /**
-     * Schedules the next upcoming prayer notification strictly in the future.
-     * Notifications are delivered ONLY on the exact time of the prayer.
-     */
-    fun scheduleNextPrayerAlarms(context: Context) {
-        val prefs = PrayerPreferences(context)
-        if (!prefs.prayerRemindersEnabled) return
+    val PRAYER_KEYS = listOf("fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha")
 
+    fun getRequestCode(prayerKey: String): Int {
+        return when (prayerKey.lowercase(Locale.US)) {
+            "fajr" -> 601
+            "sunrise" -> 602
+            "dhuhr" -> 603
+            "asr" -> 604
+            "maghrib" -> 605
+            "isha" -> 606
+            else -> 600
+        }
+    }
+
+    /**
+     * Schedules exact, reliable alarms for ALL prayers that the user has enabled.
+     * Each prayer has its own independent alarm slot so no prayer is missed.
+     */
+    fun scheduleAllPrayerAlarms(context: Context) {
+        val prefs = PrayerPreferences(context)
+        if (!prefs.prayerRemindersEnabled) {
+            cancelAllAlarms(context)
+            return
+        }
+
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val now = System.currentTimeMillis()
         val city = prefs.getCityLocation()
 
@@ -37,7 +57,7 @@ object PrayerAlarmScheduler {
             highLatitudeRule = prefs.highLatitudeRule
         )
 
-        // 2. Calculate tomorrow's schedule in case all of today's prayers have passed
+        // 2. Calculate tomorrow's schedule
         val calTomorrow = Calendar.getInstance().apply {
             timeInMillis = now
             add(Calendar.DAY_OF_YEAR, 1)
@@ -51,45 +71,56 @@ object PrayerAlarmScheduler {
             highLatitudeRule = prefs.highLatitudeRule
         )
 
-        // Chronological list of prayer times today and tomorrow
-        val candidates = listOf(
-            Pair("fajr", todaySchedule.fajr.time),
-            Pair("sunrise", todaySchedule.sunrise.time),
-            Pair("dhuhr", todaySchedule.dhuhr.time),
-            Pair("asr", todaySchedule.asr.time),
-            Pair("maghrib", todaySchedule.maghrib.time),
-            Pair("isha", todaySchedule.isha.time),
-            Pair("fajr", tomorrowSchedule.fajr.time),
-            Pair("sunrise", tomorrowSchedule.sunrise.time),
-            Pair("dhuhr", tomorrowSchedule.dhuhr.time),
-            Pair("asr", tomorrowSchedule.asr.time),
-            Pair("maghrib", tomorrowSchedule.maghrib.time),
-            Pair("isha", tomorrowSchedule.isha.time)
-        )
+        for (prayerKey in PRAYER_KEYS) {
+            val isEnabled = prefs.isPrayerNotificationEnabled(prayerKey)
+            if (!isEnabled) {
+                cancelPrayerAlarm(context, prayerKey)
+                continue
+            }
 
-        // Find the first upcoming prayer strictly in the future (at least 30 seconds from now)
-        val nextCandidate = candidates.firstOrNull { it.second > now + 30_000L } ?: return
+            val todayTime = getPrayerTime(todaySchedule, prayerKey)
+            val tomorrowTime = getPrayerTime(tomorrowSchedule, prayerKey)
 
-        val nextKey = nextCandidate.first
-        val nextTimeMillis = nextCandidate.second
+            // If today's prayer time is at least 10 seconds in the future, schedule for today;
+            // otherwise, schedule for tomorrow.
+            val targetMillis = if (todayTime > now + 10_000L) todayTime else tomorrowTime
 
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val requestCode = getRequestCode(prayerKey)
+            val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
+                action = ACTION_PRAYER_ALARM
+                putExtra(EXTRA_PRAYER_KEY, prayerKey)
+                putExtra(EXTRA_IS_REMINDER, false)
+            }
+            val pendingIntent = PendingIntent.getBroadcast(
+                context, requestCode, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
 
-        // Cancel any previous pending alarms to prevent duplicate or stale notifications
-        cancelAllAlarms(context)
-
-        // Schedule the exact at-prayer alarm
-        val atPrayerIntent = Intent(context, PrayerAlarmReceiver::class.java).apply {
-            action = ACTION_PRAYER_ALARM
-            putExtra(EXTRA_PRAYER_KEY, nextKey)
-            putExtra(EXTRA_IS_REMINDER, false)
+            setExactAlarm(alarmManager, targetMillis, pendingIntent)
         }
-        val atPrayerPending = PendingIntent.getBroadcast(
-            context, 501, atPrayerIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+    }
 
-        setExactAlarm(alarmManager, nextTimeMillis, atPrayerPending)
+    /**
+     * Backwards-compatible alias for existing call sites.
+     */
+    fun scheduleNextPrayerAlarms(context: Context) {
+        scheduleAllPrayerAlarms(context)
+    }
+
+    fun cancelPrayerAlarm(context: Context, prayerKey: String) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val requestCode = getRequestCode(prayerKey)
+        val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
+            action = ACTION_PRAYER_ALARM
+        }
+        val pi = PendingIntent.getBroadcast(
+            context, requestCode, intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (pi != null) {
+            alarmManager.cancel(pi)
+            pi.cancel()
+        }
     }
 
     fun scheduleCustomDelayAlarm(context: Context, prayerKey: String, delayMinutes: Int) {
@@ -111,7 +142,7 @@ object PrayerAlarmScheduler {
 
     fun cancelAllAlarms(context: Context) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val codes = listOf(501, 502, 503)
+        val codes = listOf(501, 502, 503, 601, 602, 603, 604, 605, 606)
         for (code in codes) {
             val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
                 action = ACTION_PRAYER_ALARM
@@ -127,15 +158,37 @@ object PrayerAlarmScheduler {
         }
     }
 
+    private fun getPrayerTime(schedule: PrayerSchedule, prayerKey: String): Long {
+        return when (prayerKey.lowercase(Locale.US)) {
+            "fajr" -> schedule.fajr.time
+            "sunrise" -> schedule.sunrise.time
+            "dhuhr" -> schedule.dhuhr.time
+            "asr" -> schedule.asr.time
+            "maghrib" -> schedule.maghrib.time
+            "isha" -> schedule.isha.time
+            else -> schedule.dhuhr.time
+        }
+    }
+
     private fun setExactAlarm(alarmManager: AlarmManager, timeMillis: Long, pendingIntent: PendingIntent) {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (alarmManager.canScheduleExactAlarms()) {
+                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, timeMillis, pendingIntent)
+                } else {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, timeMillis, pendingIntent)
+                }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, timeMillis, pendingIntent)
             } else {
                 alarmManager.setExact(AlarmManager.RTC_WAKEUP, timeMillis, pendingIntent)
             }
         } catch (_: SecurityException) {
-            alarmManager.set(AlarmManager.RTC_WAKEUP, timeMillis, pendingIntent)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, timeMillis, pendingIntent)
+            } else {
+                alarmManager.set(AlarmManager.RTC_WAKEUP, timeMillis, pendingIntent)
+            }
         }
     }
 }

@@ -164,7 +164,7 @@
                             android:id="@+id/tv_hero_english"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:letterSpacing="0.16"
+                            android:letterSpacing="0.14"
                             android:text="DHUHR"
                             android:textColor="@color/accent_blue"
                             android:textSize="10sp"
@@ -174,55 +174,63 @@
                             android:id="@+id/tv_hero_arabic"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:includeFontPadding="false"
+                            android:lineSpacingExtra="0dp"
                             android:text="الظهر"
                             android:textColor="@color/text_white"
-                            android:textSize="38sp"
+                            android:textSize="34sp"
                             android:textStyle="bold" />
 
+                        <!-- Next Prayer Row: Arabic Name, Time, Countdown (Aligned at baseline like widget) -->
                         <LinearLayout
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:gravity="center_vertical"
+                            android:baselineAligned="true"
+                            android:gravity="end|bottom"
                             android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/tv_hero_next_arabic"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:includeFontPadding="false"
+                                android:text="العصر"
+                                android:textColor="#D1D1D6"
+                                android:textSize="14sp" />
 
                             <TextView
                                 android:id="@+id/tv_hero_time"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="12:05 PM"
-                                android:textColor="@color/text_white"
-                                android:textSize="14sp"
-                                android:textStyle="bold" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginHorizontal="6dp"
-                                android:text="·"
+                                android:layout_marginStart="6dp"
+                                android:includeFontPadding="false"
+                                android:text="6:09 PM"
                                 android:textColor="@color/text_secondary"
-                                android:textSize="14sp" />
+                                android:textSize="13sp" />
 
                             <TextView
                                 android:id="@+id/tv_hero_countdown"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="3h 5m left"
-                                android:textColor="@color/accent_blue"
+                                android:layout_marginStart="6dp"
+                                android:includeFontPadding="false"
+                                android:text="in 5h 6m"
+                                android:textColor="@color/text_white"
                                 android:textSize="13sp"
                                 android:textStyle="bold" />
                         </LinearLayout>
 
-                        <!-- MD3 Linear Progress Indicator (6dp pill with rounded corners) -->
+                        <!-- Sleek Linear Progress Indicator with dynamic prayer accent color -->
                         <com.google.android.material.progressindicator.LinearProgressIndicator
                             android:id="@+id/progress_hero"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
+                            android:layout_marginTop="6dp"
                             android:max="100"
                             android:progress="35"
-                            app:trackThickness="6dp"
-                            app:trackCornerRadius="3dp"
+                            app:trackThickness="4dp"
+                            app:trackCornerRadius="2dp"
                             app:indicatorColor="@color/accent_blue"
                             app:trackColor="@color/progress_bg"
                             app:trackStopIndicatorSize="0dp" />
@@ -312,14 +320,16 @@
 
                     <ImageView
                         android:id="@+id/iv_bell_fajr"
-                        android:layout_width="16dp"
-                        android:layout_height="16dp"
-                        android:layout_marginStart="12dp"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_marginStart="6dp"
+                        android:padding="6dp"
                         android:src="@drawable/ic_bell"
                         android:tint="@color/text_dim"
-                        android:clickable="false"
-                        android:focusable="false"
-                        android:contentDescription="Bell" />
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Fajr reminder bell" />
                 </LinearLayout>
 
                 <View
@@ -379,10 +389,18 @@
                         android:textColor="@color/text_dim"
                         android:textSize="16sp" />
 
-                    <View
-                        android:layout_width="16dp"
-                        android:layout_height="16dp"
-                        android:layout_marginStart="12dp" />
+                    <ImageView
+                        android:id="@+id/iv_bell_sunrise"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_marginStart="6dp"
+                        android:padding="6dp"
+                        android:src="@drawable/ic_bell"
+                        android:tint="@color/text_dim"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Sunrise reminder bell" />
                 </LinearLayout>
 
                 <View
@@ -444,14 +462,16 @@
 
                     <ImageView
                         android:id="@+id/iv_bell_dhuhr"
-                        android:layout_width="16dp"
-                        android:layout_height="16dp"
-                        android:layout_marginStart="12dp"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_marginStart="6dp"
+                        android:padding="6dp"
                         android:src="@drawable/ic_bell"
                         android:tint="@color/text_dim"
-                        android:clickable="false"
-                        android:focusable="false"
-                        android:contentDescription="Bell" />
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Dhuhr reminder bell" />
                 </LinearLayout>
 
                 <View
@@ -513,14 +533,16 @@
 
                     <ImageView
                         android:id="@+id/iv_bell_asr"
-                        android:layout_width="16dp"
-                        android:layout_height="16dp"
-                        android:layout_marginStart="12dp"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_marginStart="6dp"
+                        android:padding="6dp"
                         android:src="@drawable/ic_bell"
                         android:tint="@color/text_dim"
-                        android:clickable="false"
-                        android:focusable="false"
-                        android:contentDescription="Bell" />
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Asr reminder bell" />
                 </LinearLayout>
 
                 <View
@@ -582,14 +604,16 @@
 
                     <ImageView
                         android:id="@+id/iv_bell_maghrib"
-                        android:layout_width="16dp"
-                        android:layout_height="16dp"
-                        android:layout_marginStart="12dp"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_marginStart="6dp"
+                        android:padding="6dp"
                         android:src="@drawable/ic_bell"
                         android:tint="@color/text_dim"
-                        android:clickable="false"
-                        android:focusable="false"
-                        android:contentDescription="Bell" />
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Maghrib reminder bell" />
                 </LinearLayout>
 
                 <View
@@ -651,14 +675,16 @@
 
                     <ImageView
                         android:id="@+id/iv_bell_isha"
-                        android:layout_width="16dp"
-                        android:layout_height="16dp"
-                        android:layout_marginStart="12dp"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_marginStart="6dp"
+                        android:padding="6dp"
                         android:src="@drawable/ic_bell"
                         android:tint="@color/text_dim"
-                        android:clickable="false"
-                        android:focusable="false"
-                        android:contentDescription="Bell" />
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Isha reminder bell" />
                 </LinearLayout>
 
             </LinearLayout>

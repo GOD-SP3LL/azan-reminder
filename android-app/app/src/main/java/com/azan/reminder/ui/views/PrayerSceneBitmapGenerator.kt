@@ -5,16 +5,17 @@ import android.graphics.*
 
 object PrayerSceneBitmapGenerator {
 
-    fun generateSceneBitmap(context: Context, prayer: String, sizeDp: Int = 130): Bitmap {
+    fun generateSceneBitmap(context: Context, prayer: String, widthDp: Int = 114, heightDp: Int = 98): Bitmap {
         val density = context.resources.displayMetrics.density
-        val sizePx = (sizeDp * density).toInt().coerceAtLeast(100)
-        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val wPx = (widthDp * density).toInt().coerceIn(100, 300)
+        val hPx = (heightDp * density).toInt().coerceIn(80, 260)
+        val bitmap = Bitmap.createBitmap(wPx, hPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
-        val cornerRadius = 16f * density
+        val cornerRadius = 14f * density
         val clipPath = Path().apply {
             addRoundRect(
-                RectF(0f, 0f, sizePx.toFloat(), sizePx.toFloat()),
+                RectF(0f, 0f, wPx.toFloat(), hPx.toFloat()),
                 cornerRadius,
                 cornerRadius,
                 Path.Direction.CW
@@ -22,8 +23,8 @@ object PrayerSceneBitmapGenerator {
         }
         canvas.clipPath(clipPath)
 
-        val w = sizePx.toFloat()
-        val h = sizePx.toFloat()
+        val w = wPx.toFloat()
+        val h = hPx.toFloat()
 
         when (prayer.lowercase()) {
             "fajr" -> drawFajr(canvas, w, h)
@@ -53,17 +54,18 @@ object PrayerSceneBitmapGenerator {
             style = Paint.Style.FILL
             alpha = 200
         }
-        canvas.drawCircle(w * 0.15f, h * 0.18f, 2f, starPaint)
-        canvas.drawCircle(w * 0.38f, h * 0.12f, 1.8f, starPaint)
-        canvas.drawCircle(w * 0.65f, h * 0.22f, 2.2f, starPaint)
-        canvas.drawCircle(w * 0.85f, h * 0.14f, 1.8f, starPaint)
+        canvas.drawCircle(w * 0.15f, h * 0.16f, 2f, starPaint)
+        canvas.drawCircle(w * 0.42f, h * 0.10f, 1.8f, starPaint)
+        canvas.drawCircle(w * 0.68f, h * 0.20f, 2.2f, starPaint)
+        canvas.drawCircle(w * 0.88f, h * 0.12f, 1.8f, starPaint)
 
-        // Moon
+        // Moon (True uniform circular crescent)
+        val moonR = w * 0.13f
         paint.color = Color.parseColor("#F7ECD2")
-        paint.alpha = 180
+        paint.alpha = 190
         val moonPath = Path().apply {
-            addCircle(w * 0.22f, h * 0.28f, 16f, Path.Direction.CW)
-            op(Path().apply { addCircle(w * 0.26f, h * 0.26f, 14f, Path.Direction.CW) }, Path.Op.DIFFERENCE)
+            addCircle(w * 0.24f, h * 0.24f, moonR, Path.Direction.CW)
+            op(Path().apply { addCircle(w * 0.28f, h * 0.22f, moonR * 0.86f, Path.Direction.CW) }, Path.Op.DIFFERENCE)
         }
         canvas.drawPath(moonPath, paint)
 
@@ -71,12 +73,12 @@ object PrayerSceneBitmapGenerator {
         paint.color = Color.parseColor("#7A74A8")
         paint.alpha = 230
         val mtn = Path().apply {
-            moveTo(0f, h * 0.65f)
-            lineTo(w * 0.2f, h * 0.52f)
-            lineTo(w * 0.4f, h * 0.62f)
-            lineTo(w * 0.65f, h * 0.48f)
-            lineTo(w * 0.85f, h * 0.64f)
-            lineTo(w, h * 0.55f)
+            moveTo(0f, h * 0.68f)
+            lineTo(w * 0.2f, h * 0.56f)
+            lineTo(w * 0.4f, h * 0.65f)
+            lineTo(w * 0.65f, h * 0.52f)
+            lineTo(w * 0.85f, h * 0.67f)
+            lineTo(w, h * 0.58f)
             lineTo(w, h)
             lineTo(0f, h)
             close()
@@ -88,13 +90,13 @@ object PrayerSceneBitmapGenerator {
         paint.alpha = 255
         val ground = Path().apply {
             moveTo(0f, h * 0.85f)
-            quadTo(w * 0.5f, h * 0.78f, w, h * 0.82f)
+            quadTo(w * 0.5f, h * 0.79f, w, h * 0.83f)
             lineTo(w, h)
             lineTo(0f, h)
             close()
         }
         canvas.drawPath(ground, paint)
-        drawMosque(canvas, w * 0.5f, h * 0.82f, 0.75f, Color.parseColor("#0D0C28"))
+        drawMosque(canvas, w * 0.5f, h * 0.84f, 0.82f, Color.parseColor("#0D0C28"))
     }
 
     private fun drawDhuhr(canvas: Canvas, w: Float, h: Float) {
@@ -108,34 +110,35 @@ object PrayerSceneBitmapGenerator {
         paint.shader = sky
         canvas.drawRect(0f, 0f, w, h, paint)
 
+        val sunR = w * 0.11f
         val sunGlow = RadialGradient(
-            w * 0.72f, h * 0.2f, w * 0.4f,
+            w * 0.72f, h * 0.20f, sunR * 3f,
             intArrayOf(Color.argb(240, 255, 255, 255), Color.argb(80, 255, 243, 200), Color.TRANSPARENT),
             floatArrayOf(0f, 0.4f, 1f),
             Shader.TileMode.CLAMP
         )
         paint.shader = sunGlow
-        canvas.drawCircle(w * 0.72f, h * 0.2f, w * 0.4f, paint)
+        canvas.drawCircle(w * 0.72f, h * 0.20f, sunR * 3f, paint)
 
         paint.shader = null
         paint.color = Color.parseColor("#FFFDF0")
-        canvas.drawCircle(w * 0.72f, h * 0.2f, 14f, paint)
+        canvas.drawCircle(w * 0.72f, h * 0.20f, sunR, paint)
 
         // Clouds
         paint.color = Color.WHITE
         paint.alpha = 220
-        drawCloud(canvas, w * 0.25f, h * 0.26f, 32f)
-        drawCloud(canvas, w * 0.8f, h * 0.42f, 26f)
+        drawCloud(canvas, w * 0.25f, h * 0.24f, 30f)
+        drawCloud(canvas, w * 0.82f, h * 0.38f, 24f)
 
         // Sand base
         paint.color = Color.parseColor("#EBD9AE")
         paint.alpha = 255
-        canvas.drawRect(0f, h * 0.75f, w, h, paint)
+        canvas.drawRect(0f, h * 0.78f, w, h, paint)
 
-        drawMosque(canvas, w * 0.5f, h * 0.76f, 0.95f, Color.parseColor("#F6F1E4"))
+        drawMosque(canvas, w * 0.5f, h * 0.79f, 0.95f, Color.parseColor("#F6F1E4"))
 
         paint.color = Color.parseColor("#E8B84F")
-        canvas.drawCircle(w * 0.5f, h * 0.53f, 2.5f, paint)
+        canvas.drawCircle(w * 0.5f, h * 0.56f, 2.5f, paint)
     }
 
     private fun drawAsr(canvas: Canvas, w: Float, h: Float) {
@@ -149,23 +152,24 @@ object PrayerSceneBitmapGenerator {
         paint.shader = sky
         canvas.drawRect(0f, 0f, w, h, paint)
 
+        val sunR = w * 0.10f
         val sunGlow = RadialGradient(
-            w * 0.78f, h * 0.35f, w * 0.4f,
+            w * 0.78f, h * 0.30f, sunR * 3.2f,
             intArrayOf(Color.argb(230, 255, 233, 184), Color.argb(60, 255, 200, 120), Color.TRANSPARENT),
             floatArrayOf(0f, 0.4f, 1f),
             Shader.TileMode.CLAMP
         )
         paint.shader = sunGlow
-        canvas.drawCircle(w * 0.78f, h * 0.35f, w * 0.4f, paint)
+        canvas.drawCircle(w * 0.78f, h * 0.30f, sunR * 3.2f, paint)
 
         paint.shader = null
         paint.color = Color.parseColor("#FFF1CC")
-        canvas.drawCircle(w * 0.78f, h * 0.35f, 12f, paint)
+        canvas.drawCircle(w * 0.78f, h * 0.30f, sunR, paint)
 
         paint.color = Color.parseColor("#B77A45")
-        canvas.drawRect(0f, h * 0.78f, w, h, paint)
+        canvas.drawRect(0f, h * 0.80f, w, h, paint)
 
-        drawMosque(canvas, w * 0.46f, h * 0.78f, 0.95f, Color.parseColor("#52301F"))
+        drawMosque(canvas, w * 0.46f, h * 0.80f, 0.95f, Color.parseColor("#52301F"))
     }
 
     private fun drawMaghrib(canvas: Canvas, w: Float, h: Float) {
@@ -181,19 +185,20 @@ object PrayerSceneBitmapGenerator {
 
         paint.shader = null
         paint.color = Color.parseColor("#FFE9B5")
-        val sunRect = RectF(w * 0.4f, h * 0.65f, w * 0.68f, h * 0.85f)
+        val sunR = w * 0.15f
+        val sunRect = RectF(w * 0.54f - sunR, h * 0.77f - sunR, w * 0.54f + sunR, h * 0.77f + sunR)
         canvas.drawArc(sunRect, 180f, 180f, true, paint)
 
         paint.color = Color.parseColor("#26173B")
-        canvas.drawRect(0f, h * 0.75f, w, h, paint)
+        canvas.drawRect(0f, h * 0.77f, w, h, paint)
 
         paint.color = Color.parseColor("#FFE9B5")
         paint.alpha = 140
-        canvas.drawRoundRect(w * 0.48f, h * 0.78f, w * 0.60f, h * 0.80f, 2f, 2f, paint)
-        canvas.drawRoundRect(w * 0.50f, h * 0.82f, w * 0.58f, h * 0.835f, 2f, 2f, paint)
-        canvas.drawRoundRect(w * 0.52f, h * 0.85f, w * 0.56f, h * 0.865f, 2f, 2f, paint)
+        canvas.drawRoundRect(w * 0.48f, h * 0.80f, w * 0.60f, h * 0.82f, 2f, 2f, paint)
+        canvas.drawRoundRect(w * 0.50f, h * 0.84f, w * 0.58f, h * 0.855f, 2f, 2f, paint)
+        canvas.drawRoundRect(w * 0.52f, h * 0.87f, w * 0.56f, h * 0.885f, 2f, 2f, paint)
 
-        drawMosque(canvas, w * 0.28f, h * 0.75f, 0.72f, Color.parseColor("#14091F"))
+        drawMosque(canvas, w * 0.28f, h * 0.77f, 0.75f, Color.parseColor("#14091F"))
     }
 
     private fun drawIsha(canvas: Canvas, w: Float, h: Float) {
@@ -213,46 +218,47 @@ object PrayerSceneBitmapGenerator {
             alpha = 240
         }
         canvas.drawCircle(w * 0.16f, h * 0.15f, 1.8f, starPaint)
-        canvas.drawCircle(w * 0.45f, h * 0.12f, 1.4f, starPaint)
-        canvas.drawCircle(w * 0.75f, h * 0.22f, 2.0f, starPaint)
-        canvas.drawCircle(w * 0.90f, h * 0.10f, 1.6f, starPaint)
+        canvas.drawCircle(w * 0.45f, h * 0.10f, 1.4f, starPaint)
+        canvas.drawCircle(w * 0.75f, h * 0.18f, 2.0f, starPaint)
+        canvas.drawCircle(w * 0.90f, h * 0.08f, 1.6f, starPaint)
 
+        val moonR = w * 0.14f
         val moonGlow = RadialGradient(
-            w * 0.72f, h * 0.26f, w * 0.35f,
+            w * 0.72f, h * 0.24f, moonR * 2.8f,
             intArrayOf(Color.argb(120, 200, 210, 255), Color.TRANSPARENT),
             floatArrayOf(0f, 1f),
             Shader.TileMode.CLAMP
         )
         paint.shader = moonGlow
-        canvas.drawCircle(w * 0.72f, h * 0.26f, w * 0.35f, paint)
+        canvas.drawCircle(w * 0.72f, h * 0.24f, moonR * 2.8f, paint)
 
         paint.shader = null
         paint.color = Color.parseColor("#F4EED8")
         paint.alpha = 240
         val moon = Path().apply {
-            addCircle(w * 0.72f, h * 0.26f, 18f, Path.Direction.CW)
-            op(Path().apply { addCircle(w * 0.76f, h * 0.23f, 15f, Path.Direction.CW) }, Path.Op.DIFFERENCE)
+            addCircle(w * 0.72f, h * 0.24f, moonR, Path.Direction.CW)
+            op(Path().apply { addCircle(w * 0.76f, h * 0.21f, moonR * 0.86f, Path.Direction.CW) }, Path.Op.DIFFERENCE)
         }
         canvas.drawPath(moon, paint)
 
         paint.color = Color.parseColor("#0A091A")
         val ground = Path().apply {
-            moveTo(0f, h * 0.82f)
-            quadTo(w * 0.4f, h * 0.78f, w, h * 0.84f)
+            moveTo(0f, h * 0.83f)
+            quadTo(w * 0.4f, h * 0.79f, w, h * 0.85f)
             lineTo(w, h)
             lineTo(0f, h)
             close()
         }
         canvas.drawPath(ground, paint)
 
-        drawMosque(canvas, w * 0.5f, h * 0.82f, 0.85f, Color.parseColor("#05070E"))
+        drawMosque(canvas, w * 0.5f, h * 0.83f, 0.85f, Color.parseColor("#05070E"))
 
         // Glowing arched windows
         paint.color = Color.parseColor("#E8B84F")
         paint.alpha = 220
-        canvas.drawRoundRect(w * 0.44f, h * 0.77f, w * 0.47f, h * 0.81f, 3f, 3f, paint)
-        canvas.drawRoundRect(w * 0.49f, h * 0.76f, w * 0.52f, h * 0.81f, 3f, 3f, paint)
-        canvas.drawRoundRect(w * 0.54f, h * 0.77f, w * 0.57f, h * 0.81f, 3f, 3f, paint)
+        canvas.drawRoundRect(w * 0.44f, h * 0.78f, w * 0.47f, h * 0.82f, 3f, 3f, paint)
+        canvas.drawRoundRect(w * 0.49f, h * 0.77f, w * 0.52f, h * 0.82f, 3f, 3f, paint)
+        canvas.drawRoundRect(w * 0.54f, h * 0.78f, w * 0.57f, h * 0.82f, 3f, 3f, paint)
     }
 
     private fun drawCloud(canvas: Canvas, cx: Float, cy: Float, radius: Float) {

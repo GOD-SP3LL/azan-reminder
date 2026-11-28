@@ -6,12 +6,13 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
+import android.graphics.*
 import android.view.View
 import android.widget.RemoteViews
 import com.azan.reminder.core.AstronomicalCalculator
 import com.azan.reminder.core.PrayerPreferences
 import com.azan.reminder.core.PrayerSchedule
+import com.azan.reminder.ui.views.PrayerGaugeBitmapGenerator
 import com.azan.reminder.ui.views.PrayerSceneBitmapGenerator
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -29,14 +30,14 @@ class AzanWidgetProvider : AppWidgetProvider() {
                 prefs.edit().putString("widget_mode_$appWidgetId", mode).apply()
 
                 val appWidgetManager = AppWidgetManager.getInstance(context)
-                updateAppWidget(context, appWidgetManager, appWidgetId)
+                updateAppWidget(context, appWidgetManager, appWidgetId, isLight = false)
             }
         }
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         for (appWidgetId in appWidgetIds) {
-            updateAppWidget(context, appWidgetManager, appWidgetId)
+            updateAppWidget(context, appWidgetManager, appWidgetId, isLight = false)
         }
     }
 
@@ -49,103 +50,154 @@ class AzanWidgetProvider : AppWidgetProvider() {
         private val timeFormat = SimpleDateFormat("h:mm a", Locale.US)
         private val dateFormat = SimpleDateFormat("MMMM d, yyyy", Locale.US)
 
-        fun updateAppWidget(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int) {
-            val prayerPrefs = PrayerPreferences(context)
-            val city = prayerPrefs.getCityLocation()
+        fun updateAppWidget(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetId: Int,
+            isLight: Boolean = false
+        ) {
+            try {
+                val prayerPrefs = PrayerPreferences(context)
+                val city = prayerPrefs.getCityLocation()
 
-            val schedule = AstronomicalCalculator.calculate(
-                coordinates = city.coordinates,
-                date = Date(),
-                authority = prayerPrefs.authority,
-                madhab = prayerPrefs.madhab,
-                adjustmentsMinutes = prayerPrefs.getAllAdjustments(),
-                highLatitudeRule = prayerPrefs.highLatitudeRule
-            )
+                val schedule = AstronomicalCalculator.calculate(
+                    coordinates = city.coordinates,
+                    date = Date(),
+                    authority = prayerPrefs.authority,
+                    madhab = prayerPrefs.madhab,
+                    adjustmentsMinutes = prayerPrefs.getAllAdjustments(),
+                    highLatitudeRule = prayerPrefs.highLatitudeRule
+                )
 
-            val widgetPrefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val mode = widgetPrefs.getString("widget_mode_$appWidgetId", "now") ?: "now"
-            val isAllPrayers = (mode == "all")
+                val widgetPrefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val mode = widgetPrefs.getString("widget_mode_$appWidgetId", "now") ?: "now"
+                val isAllPrayers = (mode == "all")
 
-            val views = RemoteViews(context.packageName, R.layout.widget_azan)
+                val layoutId = if (isLight) R.layout.widget_azan_light else R.layout.widget_azan
+                val views = RemoteViews(context.packageName, layoutId)
 
-            // 1. Toggle visibility between [Now View] and [All Prayers View]
-            views.setViewVisibility(R.id.widget_layout_now, if (isAllPrayers) View.GONE else View.VISIBLE)
-            views.setViewVisibility(R.id.widget_layout_all, if (isAllPrayers) View.VISIBLE else View.GONE)
+                // 1. Toggle visibility between [Now View] and [All Prayers View]
+                views.setViewVisibility(R.id.widget_layout_now, if (isAllPrayers) View.GONE else View.VISIBLE)
+                views.setViewVisibility(R.id.widget_layout_all, if (isAllPrayers) View.VISIBLE else View.GONE)
 
-            // 2. Populate NOW VIEW
-            populateNowView(context, views, schedule, city.name)
+                // 2. Populate NOW VIEW
+                populateNowView(context, views, schedule, city.name, isLight)
 
-            // 3. Populate ALL PRAYERS VIEW
-            populateAllPrayersView(views, schedule, city.name)
+                // 3. Populate ALL PRAYERS VIEW
+                populateAllPrayersView(views, schedule, city.name, isLight)
 
-            // 4. Attach Tab Switch Click Listeners
-            // Clicking "All Prayers" while in Now mode
-            val showAllIntent = Intent(context, AzanWidgetProvider::class.java).apply {
-                action = ACTION_SET_WIDGET_MODE
-                putExtra(EXTRA_WIDGET_ID, appWidgetId)
-                putExtra(EXTRA_MODE, "all")
+                // 4. Attach Tab Switch Click Listeners
+                val targetClass = if (isLight) AzanWidgetProviderLight::class.java else AzanWidgetProvider::class.java
+
+                val showAllIntent = Intent(context, targetClass).apply {
+                    action = ACTION_SET_WIDGET_MODE
+                    putExtra(EXTRA_WIDGET_ID, appWidgetId)
+                    putExtra(EXTRA_MODE, "all")
+                }
+                val showAllPending = PendingIntent.getBroadcast(
+                    context, appWidgetId * 10 + 1, showAllIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                views.setOnClickPendingIntent(R.id.btn_now_tab_all, showAllPending)
+
+                val showNowIntent = Intent(context, targetClass).apply {
+                    action = ACTION_SET_WIDGET_MODE
+                    putExtra(EXTRA_WIDGET_ID, appWidgetId)
+                    putExtra(EXTRA_MODE, "now")
+                }
+                val showNowPending = PendingIntent.getBroadcast(
+                    context, appWidgetId * 10 + 2, showNowIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                views.setOnClickPendingIntent(R.id.btn_all_tab_now, showNowPending)
+
+                // 5. Open App when tapping content body
+                val openAppIntent = Intent(context, MainActivity::class.java)
+                val openAppPending = PendingIntent.getActivity(
+                    context, appWidgetId * 10 + 3, openAppIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                views.setOnClickPendingIntent(R.id.widget_now_left_card, openAppPending)
+                views.setOnClickPendingIntent(R.id.widget_prayer_arabic, openAppPending)
+
+                appWidgetManager.updateAppWidget(appWidgetId, views)
+            } catch (e: Exception) {
+                e.printStackTrace()
             }
-            val showAllPending = PendingIntent.getBroadcast(
-                context, appWidgetId * 10 + 1, showAllIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            views.setOnClickPendingIntent(R.id.btn_now_tab_all, showAllPending)
-
-            // Clicking "Now" while in All Prayers mode
-            val showNowIntent = Intent(context, AzanWidgetProvider::class.java).apply {
-                action = ACTION_SET_WIDGET_MODE
-                putExtra(EXTRA_WIDGET_ID, appWidgetId)
-                putExtra(EXTRA_MODE, "now")
-            }
-            val showNowPending = PendingIntent.getBroadcast(
-                context, appWidgetId * 10 + 2, showNowIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            views.setOnClickPendingIntent(R.id.btn_all_tab_now, showNowPending)
-
-            // 5. Open App when tapping content body
-            val openAppIntent = Intent(context, MainActivity::class.java)
-            val openAppPending = PendingIntent.getActivity(
-                context, appWidgetId * 10 + 3, openAppIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            views.setOnClickPendingIntent(R.id.widget_scene_image, openAppPending)
-            views.setOnClickPendingIntent(R.id.widget_prayer_arabic, openAppPending)
-
-            appWidgetManager.updateAppWidget(appWidgetId, views)
         }
 
-        private fun populateNowView(context: Context, views: RemoteViews, schedule: PrayerSchedule, cityName: String) {
+        private fun populateNowView(
+            context: Context,
+            views: RemoteViews,
+            schedule: PrayerSchedule,
+            cityName: String,
+            isLight: Boolean
+        ) {
             val prayerKey = schedule.currentPrayer.lowercase(Locale.US)
+            val nextPrayerKey = schedule.nextPrayer.lowercase(Locale.US)
+            val accentColor = getPrayerAccentColor(prayerKey, isLight)
 
-            // Render crisp vector-drawn scene bitmap
-            val sceneBitmap = PrayerSceneBitmapGenerator.generateSceneBitmap(context, prayerKey, 120)
-            views.setImageViewBitmap(R.id.widget_scene_image, sceneBitmap)
+            val currDate = getPrayerDate(schedule, schedule.currentPrayer)
+            val nextDate = getPrayerDate(schedule, schedule.nextPrayer)
 
-            // Prayer Accent Color & Names
-            val (accentColor, prayerEnglish) = getPrayerAccentAndTitle(prayerKey)
-            views.setTextViewText(R.id.widget_prayer_english, prayerEnglish)
-            views.setTextColor(R.id.widget_prayer_english, accentColor)
-
-            views.setTextViewText(R.id.widget_prayer_arabic, getArabicName(prayerKey))
-
-            // Current Prayer info & countdown
-            views.setViewVisibility(R.id.widget_next_arabic, View.GONE)
-            val currentDate = getPrayerDate(schedule, schedule.currentPrayer)
-            views.setTextViewText(R.id.widget_next_time, timeFormat.format(currentDate))
             val hoursRemaining = schedule.timeRemainingMillis / (3600 * 1000L)
             val minsRemaining = (schedule.timeRemainingMillis % (3600 * 1000L)) / (60 * 1000L)
-            val countdownText = if (hoursRemaining > 0) "${hoursRemaining}h ${minsRemaining}m left" else "${minsRemaining}m left"
-            views.setTextViewText(R.id.widget_countdown, countdownText)
+            val timeRemainingStr = if (hoursRemaining > 0) "${hoursRemaining}h ${minsRemaining}m" else "${minsRemaining}m"
 
-            // Progress bar
-            views.setProgressBar(R.id.widget_progress, 100, schedule.progressPercent, false)
+            // 1. Left Card: Circular Ring Gauge (72dp)
+            val ringBitmap = PrayerGaugeBitmapGenerator.generateGaugeRing(
+                context,
+                schedule.progressPercent,
+                accentColor,
+                isLight,
+                72
+            )
+            views.setImageViewBitmap(R.id.widget_gauge_ring, ringBitmap)
+            views.setTextViewText(R.id.widget_gauge_time, timeRemainingStr)
+            views.setTextColor(R.id.widget_gauge_time, if (isLight) Color.parseColor("#1C1C1E") else Color.WHITE)
 
-            // Footer
-            views.setTextViewText(R.id.widget_footer, "${schedule.hijriDateString} · $cityName")
+            val nextCapital = schedule.nextPrayer.replaceFirstChar { it.uppercase() }
+            views.setTextViewText(R.id.widget_gauge_label, "until $nextCapital")
+
+            views.setTextViewText(R.id.widget_left_current_info, "${prayerKey.uppercase(Locale.US)} ${timeFormat.format(currDate)}")
+            views.setTextViewText(R.id.widget_left_next_info, "→ ${nextPrayerKey.uppercase(Locale.US)} ${timeFormat.format(nextDate)}")
+            views.setTextColor(R.id.widget_left_next_info, if (isLight) Color.parseColor("#1C1C1E") else Color.WHITE)
+
+            // 2. Right Section: Hero
+            views.setTextViewText(R.id.widget_prayer_english, prayerKey.uppercase(Locale.US))
+            views.setTextColor(R.id.widget_prayer_english, accentColor)
+            views.setTextViewText(R.id.widget_prayer_since, "Since ${timeFormat.format(currDate)}")
+
+            views.setTextViewText(R.id.widget_prayer_arabic, getArabicName(prayerKey))
+            views.setTextColor(R.id.widget_prayer_arabic, if (isLight) Color.parseColor("#1C1C1E") else Color.WHITE)
+
+            // 3. Right Section: Next Prayer Card
+            views.setTextViewText(R.id.widget_next_header, "${nextPrayerKey.uppercase(Locale.US)} · UP NEXT")
+            views.setTextViewText(R.id.widget_next_time, timeFormat.format(nextDate))
+            views.setTextColor(R.id.widget_next_time, if (isLight) Color.parseColor("#1C1C1E") else Color.WHITE)
+
+            val badgeText = if (hoursRemaining > 0) "in ${hoursRemaining}h ${minsRemaining}m" else "in ${minsRemaining}m"
+            views.setTextViewText(R.id.widget_next_badge, badgeText)
+            views.setTextColor(R.id.widget_next_badge, if (isLight) Color.parseColor("#9A580A") else Color.parseColor("#FFB340"))
+
+            views.setTextViewText(R.id.widget_next_arabic, getArabicName(nextPrayerKey))
+            views.setTextColor(R.id.widget_next_arabic, if (isLight) Color.parseColor("#1C1C1E") else Color.WHITE)
+
+            // 4. Full-Width Footer: Hijri Date on far-left below counter card, Location on right
+            val hijriFormatted = "• ${schedule.hijriDateString}"
+            views.setTextViewText(R.id.widget_footer_date, hijriFormatted)
+            views.setTextColor(R.id.widget_footer_date, if (isLight) Color.parseColor("#6E6E73") else Color.parseColor("#8E8E93"))
+            val cleanCity = formatCityLocation(cityName)
+            views.setTextViewText(R.id.widget_footer_city, cleanCity)
+            views.setTextColor(R.id.widget_footer_city, if (isLight) Color.parseColor("#1C1C1E") else Color.WHITE)
         }
 
-        private fun populateAllPrayersView(views: RemoteViews, schedule: PrayerSchedule, cityName: String) {
+        private fun populateAllPrayersView(
+            views: RemoteViews,
+            schedule: PrayerSchedule,
+            cityName: String,
+            isLight: Boolean
+        ) {
             // Set Prayer Times
             views.setTextViewText(R.id.time_all_fajr, timeFormat.format(schedule.fajr))
             views.setTextViewText(R.id.time_all_sunrise, timeFormat.format(schedule.sunrise))
@@ -154,53 +206,136 @@ class AzanWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.time_all_maghrib, timeFormat.format(schedule.maghrib))
             views.setTextViewText(R.id.time_all_isha, timeFormat.format(schedule.isha))
 
-            // Highlight Active Prayer Row
+            // Set Arabic Names
+            views.setTextViewText(R.id.arabic_all_fajr, "الفجر")
+            views.setTextViewText(R.id.arabic_all_sunrise, "الشروق")
+            views.setTextViewText(R.id.arabic_all_dhuhr, "الظهر")
+            views.setTextViewText(R.id.arabic_all_asr, "العصر")
+            views.setTextViewText(R.id.arabic_all_maghrib, "المغرب")
+            views.setTextViewText(R.id.arabic_all_isha, "العشاء")
+
+            // Active and Next prayer keys
             val activeKey = schedule.currentPrayer.lowercase(Locale.US)
+            val nextKey = schedule.nextPrayer.lowercase(Locale.US)
 
-            updateRowHighlight(views, "fajr", activeKey, R.id.row_all_fajr, R.id.dot_all_fajr, R.id.name_all_fajr, R.id.time_all_fajr)
-            updateRowHighlight(views, "sunrise", activeKey, R.id.row_all_sunrise, R.id.dot_all_sunrise, R.id.name_all_sunrise, R.id.time_all_sunrise)
-            updateRowHighlight(views, "dhuhr", activeKey, R.id.row_all_dhuhr, R.id.dot_all_dhuhr, R.id.name_all_dhuhr, R.id.time_all_dhuhr)
-            updateRowHighlight(views, "asr", activeKey, R.id.row_all_asr, R.id.dot_all_asr, R.id.name_all_asr, R.id.time_all_asr)
-            updateRowHighlight(views, "maghrib", activeKey, R.id.row_all_maghrib, R.id.dot_all_maghrib, R.id.name_all_maghrib, R.id.time_all_maghrib)
-            updateRowHighlight(views, "isha", activeKey, R.id.row_all_isha, R.id.dot_all_isha, R.id.name_all_isha, R.id.time_all_isha)
+            updateRowHighlight(views, "fajr", activeKey, nextKey, R.id.bg_all_fajr, R.id.dot_all_fajr, R.id.name_all_fajr, R.id.arabic_all_fajr, R.id.time_all_fajr, isLight)
+            updateRowHighlight(views, "sunrise", activeKey, nextKey, R.id.bg_all_sunrise, R.id.dot_all_sunrise, R.id.name_all_sunrise, R.id.arabic_all_sunrise, R.id.time_all_sunrise, isLight)
+            updateRowHighlight(views, "dhuhr", activeKey, nextKey, R.id.bg_all_dhuhr, R.id.dot_all_dhuhr, R.id.name_all_dhuhr, R.id.arabic_all_dhuhr, R.id.time_all_dhuhr, isLight)
+            updateRowHighlight(views, "asr", activeKey, nextKey, R.id.bg_all_asr, R.id.dot_all_asr, R.id.name_all_asr, R.id.arabic_all_asr, R.id.time_all_asr, isLight)
+            updateRowHighlight(views, "maghrib", activeKey, nextKey, R.id.bg_all_maghrib, R.id.dot_all_maghrib, R.id.name_all_maghrib, R.id.arabic_all_maghrib, R.id.time_all_maghrib, isLight)
+            updateRowHighlight(views, "isha", activeKey, nextKey, R.id.bg_all_isha, R.id.dot_all_isha, R.id.name_all_isha, R.id.arabic_all_isha, R.id.time_all_isha, isLight)
 
-            // Footer
-            val todayStr = dateFormat.format(Date())
-            views.setTextViewText(R.id.widget_all_footer_date, "$todayStr · ${schedule.hijriDateString}")
-            views.setTextViewText(R.id.widget_all_footer_city, cityName)
+            // Header: Next Prayer Countdown Pill on Left
+            val nextPrayerCapital = schedule.nextPrayer.replaceFirstChar { it.uppercase() }
+            val hoursRemaining = schedule.timeRemainingMillis / (3600 * 1000L)
+            val minsRemaining = (schedule.timeRemainingMillis % (3600 * 1000L)) / (60 * 1000L)
+            val countdownText = if (hoursRemaining > 0) "in ${hoursRemaining}h ${minsRemaining}m" else "in ${minsRemaining}m"
+            views.setTextViewText(R.id.widget_all_header_countdown, "Next: $nextPrayerCapital $countdownText")
+            views.setTextColor(R.id.widget_all_header_countdown, if (isLight) Color.parseColor("#9A580A") else Color.parseColor("#FFB340"))
+
+            // Footer: Date on Left, Clean City on Right
+            val todayHeaderStr = SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date())
+            val hijriFormatted = "• ${schedule.hijriDateString}"
+            views.setTextViewText(R.id.widget_all_footer_date, "$todayHeaderStr · $hijriFormatted")
+            val headerColor = if (isLight) Color.parseColor("#6E6E73") else Color.parseColor("#8E8E93")
+            views.setTextColor(R.id.widget_all_footer_date, headerColor)
+
+            val cleanCity = formatCityLocation(cityName)
+            views.setTextViewText(R.id.widget_all_footer_city, cleanCity)
+        }
+
+        private fun formatCityLocation(raw: String): String {
+            val parts = raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            val distinct = linkedSetOf<String>()
+            for (p in parts) {
+                distinct.add(p)
+            }
+            return distinct.joinToString(", ")
         }
 
         private fun updateRowHighlight(
             views: RemoteViews,
             rowKey: String,
             activeKey: String,
-            rowLayoutId: Int,
+            nextKey: String,
+            bgActiveId: Int,
             dotId: Int,
             nameId: Int,
-            timeId: Int
+            arabicId: Int,
+            timeId: Int,
+            isLight: Boolean
         ) {
             val isActive = (rowKey == activeKey)
+            val isNext = (rowKey == nextKey)
+
+            views.setViewVisibility(bgActiveId, if (isActive) View.VISIBLE else View.GONE)
+
+            val accentColor = getPrayerAccentColor(rowKey, isLight)
             if (isActive) {
-                views.setInt(rowLayoutId, "setBackgroundResource", R.drawable.bg_widget_row_active)
                 views.setViewVisibility(dotId, View.VISIBLE)
-                views.setTextColor(nameId, Color.WHITE)
-                views.setTextColor(timeId, Color.WHITE)
+                views.setTextViewText(dotId, "●")
+                views.setTextColor(dotId, accentColor)
+
+                val activeTextColor = if (isLight) Color.parseColor("#1C1C1E") else Color.WHITE
+                views.setTextColor(nameId, activeTextColor)
+                views.setTextColor(arabicId, if (isLight) Color.parseColor("#3A3A3C") else Color.parseColor("#D1D1D6"))
+                views.setTextColor(timeId, activeTextColor)
+            } else if (isNext) {
+                views.setViewVisibility(dotId, View.VISIBLE)
+                views.setTextViewText(dotId, "○")
+                views.setTextColor(dotId, accentColor)
+
+                val inactiveColor = if (isLight) Color.parseColor("#6E6E73") else Color.parseColor("#8E8E93")
+                views.setTextColor(nameId, inactiveColor)
+                views.setTextColor(arabicId, if (isLight) Color.parseColor("#8E8E93") else Color.parseColor("#6E6E73"))
+                views.setTextColor(timeId, inactiveColor)
             } else {
-                views.setInt(rowLayoutId, "setBackgroundResource", 0)
-                views.setViewVisibility(dotId, View.GONE)
-                views.setTextColor(nameId, Color.parseColor("#8E8E93"))
-                views.setTextColor(timeId, Color.parseColor("#8E8E93"))
+                views.setViewVisibility(dotId, View.INVISIBLE)
+
+                val inactiveColor = if (isLight) Color.parseColor("#6E6E73") else Color.parseColor("#8E8E93")
+                views.setTextColor(nameId, inactiveColor)
+                views.setTextColor(arabicId, if (isLight) Color.parseColor("#8E8E93") else Color.parseColor("#6E6E73"))
+                views.setTextColor(timeId, inactiveColor)
             }
         }
 
-        private fun getPrayerAccentAndTitle(prayer: String): Pair<Int, String> {
+        fun getPrayerAccentColor(prayer: String, isLight: Boolean): Int {
             return when (prayer.lowercase(Locale.US)) {
-                "fajr" -> Pair(Color.parseColor("#FF8FA3"), "FAJR")
-                "asr" -> Pair(Color.parseColor("#FFA726"), "ASR")
-                "maghrib" -> Pair(Color.parseColor("#FF6F61"), "MAGHRIB")
-                "isha" -> Pair(Color.parseColor("#9BB5FF"), "ISHA")
-                else -> Pair(Color.parseColor("#8FD0FF"), "DHUHR")
+                "fajr" -> Color.parseColor(if (isLight) "#B83A72" else "#E8A0BF")
+                "sunrise" -> Color.parseColor(if (isLight) "#B86B14" else "#F2B15A")
+                "dhuhr" -> Color.parseColor(if (isLight) "#1569B0" else "#8FD0FF")
+                "asr" -> Color.parseColor(if (isLight) "#B86B14" else "#F2B15A")
+                "maghrib" -> Color.parseColor(if (isLight) "#C23B1F" else "#FF7A59")
+                "isha" -> Color.parseColor(if (isLight) "#4553C7" else "#8E9CFF")
+                else -> Color.parseColor(if (isLight) "#1569B0" else "#8FD0FF")
             }
+        }
+
+        fun generateProgressBarBitmap(progressPercent: Int, accentColor: Int, isLight: Boolean): Bitmap {
+            val w = 320
+            val h = 6
+            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            val radius = 3f
+
+            // Track background
+            val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (isLight) Color.parseColor("#1A000000") else Color.parseColor("#26FFFFFF")
+                style = Paint.Style.FILL
+            }
+            canvas.drawRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), radius, radius, trackPaint)
+
+            // Progress fill with dynamic prayer accent color
+            val fillWidth = (w * (progressPercent.coerceIn(0, 100) / 100f)).coerceAtLeast(0f)
+            if (fillWidth > 0f) {
+                val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = accentColor
+                    style = Paint.Style.FILL
+                }
+                canvas.drawRoundRect(RectF(0f, 0f, fillWidth, h.toFloat()), radius, radius, fillPaint)
+            }
+
+            return bitmap
         }
 
         private fun getArabicName(prayer: String): String {
@@ -229,10 +364,19 @@ class AzanWidgetProvider : AppWidgetProvider() {
 
         fun updateAllWidgets(context: Context) {
             val appWidgetManager = AppWidgetManager.getInstance(context)
-            val thisWidget = ComponentName(context, AzanWidgetProvider::class.java)
-            val allWidgetIds = appWidgetManager.getAppWidgetIds(thisWidget)
-            for (id in allWidgetIds) {
-                updateAppWidget(context, appWidgetManager, id)
+
+            // Update Dark Widgets
+            val darkComponent = ComponentName(context, AzanWidgetProvider::class.java)
+            val darkIds = appWidgetManager.getAppWidgetIds(darkComponent)
+            for (id in darkIds) {
+                updateAppWidget(context, appWidgetManager, id, isLight = false)
+            }
+
+            // Update Light Widgets
+            val lightComponent = ComponentName(context, AzanWidgetProviderLight::class.java)
+            val lightIds = appWidgetManager.getAppWidgetIds(lightComponent)
+            for (id in lightIds) {
+                updateAppWidget(context, appWidgetManager, id, isLight = true)
             }
         }
     }

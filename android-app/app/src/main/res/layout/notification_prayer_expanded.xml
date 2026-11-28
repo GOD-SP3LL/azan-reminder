@@ -14,7 +14,7 @@
         android:layout_width="100dp"
         android:layout_height="100dp"
         android:contentDescription="Prayer Scene"
-        android:scaleType="fitCenter" />
+        android:scaleType="centerCrop" />
 
     <!-- Right Prayer Details -->
     <LinearLayout
@@ -27,12 +27,13 @@
         <!-- English Name (e.g. ASR or ASR · NOW) -->
         <TextView
             android:id="@+id/notif_prayer_english"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:letterSpacing="0.1"
+            android:gravity="end"
+            android:letterSpacing="0.12"
             android:text="ASR"
             android:textColor="#FFA726"
-            android:textSize="11sp"
+            android:textSize="10sp"
             android:textStyle="bold" />
 
         <!-- Arabic Name -->
@@ -41,6 +42,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="end"
+            android:includeFontPadding="false"
+            android:lineSpacingExtra="0dp"
             android:text="العصر"
             android:textColor="#FFFFFF"
             android:textSize="28sp"
@@ -60,14 +63,13 @@
         <!-- 4dp Progress Bar -->
         <ProgressBar
             android:id="@+id/notif_progress"
-            style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
             android:layout_height="4dp"
             android:layout_marginTop="6dp"
             android:max="100"
             android:progress="75"
-            android:progressBackgroundTint="#24FFFFFF"
-            android:progressTint="#FFA726" />
+            android:indeterminate="false"
+            android:progressDrawable="@drawable/widget_progress_bar" />
 
         <!-- Footer: 6 Safar 1448H · New York, NY -->
         <TextView

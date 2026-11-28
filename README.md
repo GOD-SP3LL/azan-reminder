@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/GOD-SP3LL/azan-reminder/releases/latest"><img src="https://img.shields.io/badge/Release-v1.1.0-0284C7?style=for-the-badge&logo=android" alt="Latest Release" /></a>
+  <a href="https://github.com/GOD-SP3LL/azan-reminder/releases/latest"><img src="https://img.shields.io/badge/Release-v1.1.20-0284C7?style=for-the-badge&logo=android" alt="Latest Release" /></a>
   <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-1.9-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" /></a>
   <a href="https://developer.android.com/about/versions/nougat"><img src="https://img.shields.io/badge/MinSdk-24%20(Android%207.0%2B)-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="MinSdk 24" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge" alt="License: MIT" /></a>
@@ -22,8 +22,8 @@
 Get the latest release APK directly:
 
 <p align="center">
-  <a href="https://github.com/GOD-SP3LL/azan-reminder/releases/download/v1.1.0/Azan-Reminder-v1.1.0.apk">
-    <img src="https://img.shields.io/badge/⬇️_Download_APK-v1.1.0-2563EB?style=for-the-badge&logo=android&logoColor=white" alt="Download APK" />
+  <a href="https://github.com/GOD-SP3LL/azan-reminder/releases/download/v1.1.20/Azan-Reminder-v1.1.20.apk">
+    <img src="https://img.shields.io/badge/⬇️_Download_APK-v1.1.20-2563EB?style=for-the-badge&logo=android&logoColor=white" alt="Download APK" />
   </a>
 </p>
 

@@ -68,6 +68,14 @@ class PrayerPreferences(context: Context) {
         get() = prefs.getBoolean("prayer_reminders_enabled", true)
         set(value) = prefs.edit().putBoolean("prayer_reminders_enabled", value).apply()
 
+    fun isPrayerNotificationEnabled(prayerKey: String): Boolean {
+        return prefs.getBoolean("notif_enabled_${prayerKey.lowercase()}", true)
+    }
+
+    fun setPrayerNotificationEnabled(prayerKey: String, enabled: Boolean) {
+        prefs.edit().putBoolean("notif_enabled_${prayerKey.lowercase()}", enabled).apply()
+    }
+
     var remindBeforeMinutes: Int
         get() = prefs.getInt("remind_before_minutes", 10)
         set(value) = prefs.edit().putInt("remind_before_minutes", value).apply()

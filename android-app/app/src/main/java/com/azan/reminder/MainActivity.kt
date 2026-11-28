@@ -1,6 +1,7 @@
 package com.azan.reminder
 
 import android.Manifest
+import androidx.core.app.ActivityCompat
 import android.animation.ValueAnimator
 import android.app.Dialog
 import android.content.ClipData
@@ -161,21 +162,42 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var lastStatusBarInsetTop = 0
     private var lastNavBarInsetBottom = 0
 
-    // Notification permission launcher
-    private val notificationPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        if (isGranted) {
-            prefs.prayerRemindersEnabled = true
-            timesBinding?.btnHeroBell?.alpha = 1.0f
-            PrayerAlarmScheduler.scheduleNextPrayerAlarms(this)
-            vibrate(40L)
-            Toast.makeText(this, "Silent prayer notifications enabled", Toast.LENGTH_SHORT).show()
-        } else {
-            prefs.prayerRemindersEnabled = false
-            timesBinding?.btnHeroBell?.alpha = 0.4f
-            PrayerAlarmScheduler.cancelAllAlarms(this)
-            Toast.makeText(this, "Notification permission required for status bar reminders", Toast.LENGTH_SHORT).show()
+    private val REQUEST_CODE_NOTIFICATIONS = 1001
+
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    if (!isFinishing && !isDestroyed) {
+                        ActivityCompat.requestPermissions(
+                            this,
+                            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                            REQUEST_CODE_NOTIFICATIONS
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_CODE_NOTIFICATIONS) {
+            val isGranted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            if (isGranted) {
+                prefs.prayerRemindersEnabled = true
+                PrayerAlarmScheduler.scheduleAllPrayerAlarms(this)
+                updatePrayerTimesLive()
+                vibrate(40L)
+                Toast.makeText(this, "Prayer notifications enabled", Toast.LENGTH_SHORT).show()
+            } else {
+                prefs.prayerRemindersEnabled = false
+                PrayerAlarmScheduler.cancelAllAlarms(this)
+                updatePrayerTimesLive()
+                Toast.makeText(this, "Notification permission required for prayer alerts", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -276,7 +298,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             binding.splashOverlay.setThemeMode(isNightMode)
             binding.splashOverlay.startAnimation()
             binding.splashOverlay.dismissSplash {
-                // Splash intro complete
+                // Splash intro complete: prompt for notification permission safely if not yet granted on Android 13+
+                requestNotificationPermission()
             }
         } else {
             binding.splashOverlay.visibility = View.GONE
@@ -736,38 +759,70 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             showScreen(Screen.QIBLA)
         }
 
-        // Silent Notification quick toggle via Hero Bell
-        tb.btnHeroBell.setOnClickListener {
-            IosHaptics.selectionTick(this)
-            val newState = !prefs.prayerRemindersEnabled
-            if (newState) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        return@setOnClickListener
-                    }
-                }
-                prefs.prayerRemindersEnabled = true
-                PrayerAlarmScheduler.scheduleNextPrayerAlarms(this)
-                Toast.makeText(this, "Silent prayer notifications enabled", Toast.LENGTH_SHORT).show()
-            } else {
-                prefs.prayerRemindersEnabled = false
-                PrayerAlarmScheduler.cancelAllAlarms(this)
-                Toast.makeText(this, "Prayer notifications disabled", Toast.LENGTH_SHORT).show()
+        // Interactive per-prayer notification bell toggles
+        val prayerBells = listOf(
+            Pair("fajr", tb.ivBellFajr),
+            Pair("sunrise", tb.ivBellSunrise),
+            Pair("dhuhr", tb.ivBellDhuhr),
+            Pair("asr", tb.ivBellAsr),
+            Pair("maghrib", tb.ivBellMaghrib),
+            Pair("isha", tb.ivBellIsha)
+        )
+
+        for ((prayerKey, bellView) in prayerBells) {
+            bellView.isClickable = true
+            bellView.isFocusable = true
+            bellView.setOnClickListener {
+                togglePrayerNotification(prayerKey)
             }
-            tb.btnHeroBell.alpha = if (prefs.prayerRemindersEnabled) 1.0f else 0.4f
         }
 
-        // Prayer times are informative rows (strictly non-clickable)
+        // Hero Bell toggles the currently active prayer notification
+        tb.btnHeroBell.isClickable = true
+        tb.btnHeroBell.isFocusable = true
+        tb.btnHeroBell.setOnClickListener {
+            val currKey = lastReportedPrayer?.lowercase(Locale.US) ?: "dhuhr"
+            togglePrayerNotification(currKey)
+        }
+
+        // Prayer time rows are informative (cards scroll smoothly)
         listOf(
-            tb.rowFajr, tb.rowSunrise, tb.rowDhuhr, tb.rowAsr, tb.rowMaghrib, tb.rowIsha,
-            tb.ivBellFajr, tb.ivBellDhuhr, tb.ivBellAsr, tb.ivBellMaghrib, tb.ivBellIsha
+            tb.rowFajr, tb.rowSunrise, tb.rowDhuhr, tb.rowAsr, tb.rowMaghrib, tb.rowIsha
         ).forEach { v ->
             v.isClickable = false
             v.isFocusable = false
             v.setOnClickListener(null)
             v.setOnTouchListener(null)
         }
+    }
+
+    private fun togglePrayerNotification(prayerKey: String) {
+        IosHaptics.selectionTick(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestNotificationPermission()
+                return
+            }
+        }
+
+        val isCurrentlyEnabled = prefs.isPrayerNotificationEnabled(prayerKey)
+        val newEnabled = !isCurrentlyEnabled
+        prefs.setPrayerNotificationEnabled(prayerKey, newEnabled)
+
+        // If user is enabling a specific prayer and master reminders were turned off, turn master switch on
+        if (newEnabled && !prefs.prayerRemindersEnabled) {
+            prefs.prayerRemindersEnabled = true
+        }
+
+        // Reschedule all exact alarms immediately
+        PrayerAlarmScheduler.scheduleAllPrayerAlarms(this)
+
+        // Refresh bell visuals immediately
+        updatePrayerTimesLive()
+
+        val displayName = prayerKey.replaceFirstChar { it.uppercase() }
+        val msg = if (newEnabled) "$displayName notification enabled" else "$displayName notification disabled"
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
     private var lastReportedPrayer: String? = null
@@ -808,27 +863,32 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         tb.tvDateHijri.text = "${sdfDate.format(Date())} · ${schedule.hijriDateString}"
         tb.tvMethodBadge.text = prefs.authority.name
 
-        // Hero Card - Current Prayer Focus
+        val isNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val accentColor = AzanWidgetProvider.getPrayerAccentColor(schedule.currentPrayer, !isNight)
+
+        // Hero Card - Current Prayer Focus (Matches Widget Design)
         tb.heroSkyView.currentPrayer = schedule.currentPrayer
         tb.tvHeroEnglish.text = schedule.currentPrayer.uppercase(Locale.US)
+        tb.tvHeroEnglish.setTextColor(accentColor)
         tb.tvHeroArabic.text = getArabicName(schedule.currentPrayer)
 
-        // Show Current Prayer Start Time (e.g. 3:10 PM for Asr)
-        val currentPrayerTime = formatPrayerDate(getPrayerDate(schedule, schedule.currentPrayer))
-        tb.tvHeroTime.text = currentPrayerTime
+        // Next Prayer Info & Countdown: e.g. "العصر 6:09 PM in 5h 6m"
+        tb.tvHeroNextArabic.text = getArabicName(schedule.nextPrayer)
+        val nextPrayerTime = formatPrayerDate(getPrayerDate(schedule, schedule.nextPrayer))
+        tb.tvHeroTime.text = nextPrayerTime
 
-        // Time remaining in current prayer period
         val hoursRemaining = schedule.timeRemainingMillis / (3600 * 1000L)
         val minsRemaining = (schedule.timeRemainingMillis % (3600 * 1000L)) / (60 * 1000L)
-        val countdownText = if (hoursRemaining > 0) "${hoursRemaining}h ${minsRemaining}m left" else "${minsRemaining}m left"
+        val countdownText = if (hoursRemaining > 0) "in ${hoursRemaining}h ${minsRemaining}m" else "in ${minsRemaining}m"
         tb.tvHeroCountdown.text = countdownText
 
-        // MD3 Linear Progress Indicator (smooth animated progress)
+        // Linear Progress Indicator with dynamic prayer accent color
+        tb.progressHero.setIndicatorColor(accentColor)
         tb.progressHero.setProgressCompat(schedule.progressPercent, true)
 
-        // Target end time
-        val nextPrayerTime = formatPrayerDate(getPrayerDate(schedule, schedule.nextPrayer))
-        tb.tvHeroSince.text = "Ends at $nextPrayerTime"
+        // Target start time of current prayer
+        val currentPrayerTime = formatPrayerDate(getPrayerDate(schedule, schedule.currentPrayer))
+        tb.tvHeroSince.text = "Since $currentPrayerTime"
 
         // Prayer Timetable
         tb.tvTimeFajr.text = formatPrayerDate(schedule.fajr)
@@ -839,13 +899,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         tb.tvTimeIsha.text = formatPrayerDate(schedule.isha)
 
         // Highlight the currently active prayer period matching user's current local time
-        highlightActiveRow(tb, schedule.currentPrayer)
+        highlightActiveRow(tb, schedule.currentPrayer, accentColor)
 
         // Qibla Card
         tb.tvQiblaBearing.text = schedule.qiblaCardinal
     }
 
-    private fun highlightActiveRow(tb: FragmentTimesBinding, current: String) {
+    private fun highlightActiveRow(tb: FragmentTimesBinding, current: String, accentColor: Int) {
         data class PrayerRowViews(
             val key: String,
             val row: View,
@@ -858,7 +918,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
         val rows = listOf(
             PrayerRowViews("fajr", tb.rowFajr, tb.dotFajr, tb.tvNameFajr, tb.tvArabicFajr, tb.tvTimeFajr, tb.ivBellFajr),
-            PrayerRowViews("sunrise", tb.rowSunrise, tb.dotSunrise, tb.tvNameSunrise, tb.tvArabicSunrise, tb.tvTimeSunrise, null),
+            PrayerRowViews("sunrise", tb.rowSunrise, tb.dotSunrise, tb.tvNameSunrise, tb.tvArabicSunrise, tb.tvTimeSunrise, tb.ivBellSunrise),
             PrayerRowViews("dhuhr", tb.rowDhuhr, tb.dotDhuhr, tb.tvNameDhuhr, tb.tvArabicDhuhr, tb.tvTimeDhuhr, tb.ivBellDhuhr),
             PrayerRowViews("asr", tb.rowAsr, tb.dotAsr, tb.tvNameAsr, tb.tvArabicAsr, tb.tvTimeAsr, tb.ivBellAsr),
             PrayerRowViews("maghrib", tb.rowMaghrib, tb.dotMaghrib, tb.tvNameMaghrib, tb.tvArabicMaghrib, tb.tvTimeMaghrib, tb.ivBellMaghrib),
@@ -867,17 +927,20 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
         val isNightMode = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         val activeTextColor = if (isNightMode) Color.WHITE else ContextCompat.getColor(this, R.color.text_white)
-        val activeArabicColor = if (isNightMode) Color.parseColor("#BAE6FD") else ContextCompat.getColor(this, R.color.accent_blue)
-        val activeBellColor = ContextCompat.getColor(this, R.color.accent_blue)
+        val activeArabicColor = accentColor
+        val activeBellColor = accentColor
 
         // High-visibility, crisp legible grey/silver (replaces dim #636366 with 10.8:1 contrast)
         val inactiveNameColor = if (isNightMode) Color.parseColor("#E2E8F0") else Color.parseColor("#334155")
         val inactiveTimeColor = if (isNightMode) Color.parseColor("#F1F5F9") else Color.parseColor("#1E293B")
         val inactiveArabicColor = if (isNightMode) Color.parseColor("#94A3B8") else Color.parseColor("#64748B")
-        val inactiveBellColor = if (isNightMode) Color.parseColor("#64748B") else Color.parseColor("#94A3B8")
+
+        val isMasterEnabled = prefs.prayerRemindersEnabled
 
         for (item in rows) {
             val isActive = item.key.equals(current, ignoreCase = true)
+            val isPrayerEnabled = isMasterEnabled && prefs.isPrayerNotificationEnabled(item.key)
+
             if (isActive) {
                 item.row.setBackgroundResource(R.drawable.bg_active_row)
                 item.dot.visibility = View.VISIBLE
@@ -887,7 +950,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 item.timeTv.setTextColor(activeTextColor)
                 item.timeTv.typeface = android.graphics.Typeface.DEFAULT_BOLD
                 item.arabicTv.setTextColor(activeArabicColor)
-                item.bellIv?.setColorFilter(activeBellColor)
             } else {
                 item.row.background = null
                 item.dot.visibility = View.INVISIBLE
@@ -896,9 +958,32 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 item.timeTv.setTextColor(inactiveTimeColor)
                 item.timeTv.typeface = android.graphics.Typeface.DEFAULT_BOLD
                 item.arabicTv.setTextColor(inactiveArabicColor)
-                item.bellIv?.setColorFilter(inactiveBellColor)
+            }
+
+            // Bell icon state for every prayer row (active vs inactive vs off)
+            item.bellIv?.let { bell ->
+                if (isPrayerEnabled) {
+                    bell.setImageResource(R.drawable.ic_bell)
+                    bell.alpha = 1.0f
+                    if (isActive) {
+                        bell.setColorFilter(activeBellColor)
+                    } else {
+                        bell.setColorFilter(if (isNightMode) Color.parseColor("#94A3B8") else Color.parseColor("#64748B"))
+                    }
+                } else {
+                    bell.setImageResource(R.drawable.ic_bell_off)
+                    bell.alpha = 0.4f
+                    bell.setColorFilter(if (isNightMode) Color.parseColor("#64748B") else Color.parseColor("#94A3B8"))
+                }
             }
         }
+
+        // Hero Bell icon state matching the currently active prayer
+        val currPrayerKey = current.lowercase(Locale.US)
+        val isCurrentPrayerEnabled = isMasterEnabled && prefs.isPrayerNotificationEnabled(currPrayerKey)
+        tb.btnHeroBell.setImageResource(if (isCurrentPrayerEnabled) R.drawable.ic_bell else R.drawable.ic_bell_off)
+        tb.btnHeroBell.alpha = if (isCurrentPrayerEnabled) 1.0f else 0.4f
+        tb.btnHeroBell.setColorFilter(if (isCurrentPrayerEnabled) ContextCompat.getColor(this, R.color.text_white) else Color.parseColor("#8E8E93"))
     }
 
     // ==========================================

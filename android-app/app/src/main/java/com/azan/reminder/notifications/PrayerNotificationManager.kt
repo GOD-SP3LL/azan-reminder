@@ -21,8 +21,8 @@ import java.util.Locale
 
 object PrayerNotificationManager {
 
-    const val CHANNEL_ADHAN = "azan_adhan"
-    const val CHANNEL_REMINDERS = "azan_reminders"
+    const val CHANNEL_ADHAN = "azan_adhan_v3"
+    const val CHANNEL_REMINDERS = "azan_reminders_v3"
     const val CHANNEL_UPDATES = "azan_updates"
 
     const val ACTION_PRAYED = "com.azan.reminder.ACTION_PRAYED"
@@ -36,34 +36,50 @@ object PrayerNotificationManager {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
-            // 1. Silent Prayer Times Notifications (Status bar and Lockscreen without any sound)
+            // Clean up old silent channels so fresh HIGH importance channels take effect
+            try {
+                nm.deleteNotificationChannel("azan_adhan")
+                nm.deleteNotificationChannel("azan_reminders")
+                nm.deleteNotificationChannel("azan_adhan_v2")
+                nm.deleteNotificationChannel("azan_reminders_v2")
+            } catch (_: Exception) {}
+
+            val defaultSoundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            val audioAttributes = AudioAttributes.Builder()
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                .build()
+
+            // 1. Prayer Times Notifications (Alerting on Status bar, Lockscreen, and Heads-up)
             val adhanChannel = NotificationChannel(
                 CHANNEL_ADHAN,
-                "Prayer Times (Silent)",
-                NotificationManager.IMPORTANCE_DEFAULT
+                "Prayer Times",
+                NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Silent status bar and lockscreen notifications at exact prayer times"
+                description = "Notifications on lock screen, status bar, and heads-up banner at exact prayer times"
                 enableLights(true)
                 lightColor = Color.parseColor("#8FD0FF")
-                enableVibration(false)
-                vibrationPattern = null
-                setSound(null, null)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 400, 200, 400)
+                setSound(defaultSoundUri, audioAttributes)
                 lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                setShowBadge(true)
             }
 
-            // 2. Reminders (Silent status bar & lockscreen)
+            // 2. Reminders (Alerting on Lockscreen & status bar)
             val reminderChannel = NotificationChannel(
                 CHANNEL_REMINDERS,
-                "Prayer Reminders (Silent)",
-                NotificationManager.IMPORTANCE_DEFAULT
+                "Prayer Reminders",
+                NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Silent pre-prayer status bar and lockscreen reminders"
+                description = "Pre-prayer reminders on lock screen and status bar"
                 enableLights(true)
                 lightColor = Color.parseColor("#8FD0FF")
-                enableVibration(false)
-                vibrationPattern = null
-                setSound(null, null)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 300, 150, 300)
+                setSound(defaultSoundUri, audioAttributes)
                 lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                setShowBadge(true)
             }
 
             // 3. Updates (Low importance, silent)
@@ -149,6 +165,7 @@ object PrayerNotificationManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         val notif = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_notification_azan)
             .setColor(accentColor)
@@ -156,12 +173,14 @@ object PrayerNotificationManager {
             .setContentText("$formattedTime · $cityName")
             .setCustomContentView(collapsedViews)
             .setCustomBigContentView(expandedViews)
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setContentIntent(contentIntent)
-            .setSilent(true)
-            .setSound(null)
-            .setVibrate(null)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setCategory(NotificationCompat.CATEGORY_EVENT)
             .setAutoCancel(true)
+            .setSound(soundUri)
+            .setVibrate(longArrayOf(0, 300, 150, 300))
             .addAction(0, "Snooze 5 min", snoozeIntent)
             .addAction(0, "Mute today", muteIntent)
             .build()
@@ -235,20 +254,22 @@ object PrayerNotificationManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         val notif = NotificationCompat.Builder(context, CHANNEL_ADHAN)
             .setSmallIcon(R.drawable.ic_notification_azan)
             .setColor(accentColor)
             .setContentTitle("Time for $prayerName ($formattedTime)")
-            .setContentText("$authorityTitle · $cityName")
+            .setContentText("It's time for $prayerName · $cityName")
             .setCustomContentView(collapsedViews)
             .setCustomBigContentView(expandedViews)
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setContentIntent(contentIntent)
-            .setSilent(true)
-            .setSound(null)
-            .setVibrate(null)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_EVENT)
             .setAutoCancel(true)
+            .setSound(soundUri)
+            .setVibrate(longArrayOf(0, 400, 200, 400))
             .addAction(0, "✓ Prayed", prayedIntent)
             .addAction(0, "Remind in 10 min", remind10Intent)
             .build()
