@@ -1,12 +1,27 @@
 package com.azan.reminder.ui.views
 
 import android.content.Context
-import android.graphics.*
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.Choreographer
 import android.view.View
-import kotlin.math.*
+import kotlin.math.sin
 
+/**
+ * Renders the hero prayer sanctuary photography card with focal-balanced cropping,
+ * smooth prayer-period crossfades, subtle atmospheric light shimmer, and glass rim framing.
+ */
 class MosqueSkyView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
@@ -15,21 +30,117 @@ class MosqueSkyView @JvmOverloads constructor(
 
     var currentPrayer: String = "dhuhr"
         set(value) {
+            val normalized = PrayerSceneBitmapGenerator.normalizePrayerKey(value)
+            if (normalized == normalizedPrayer && currentBitmap != null) return
+            val oldBitmap = currentBitmap
+            val nextBitmap = PrayerSceneBitmapGenerator.decodeSceneBitmap(context, normalized)
+            if (oldBitmap != null && nextBitmap != null && oldBitmap !== nextBitmap) {
+                previousBitmap = oldBitmap
+                previousPrayer = normalizedPrayer
+                transitionStartMs = SystemClock.uptimeMillis()
+            }
+            normalizedPrayer = normalized
+            currentBitmap = nextBitmap
             field = value
+            updateDrawMatrices()
             invalidate()
         }
 
-    private val cornerRadius = 12f * resources.displayMetrics.density
+    private val density = resources.displayMetrics.density
+    private val cornerRadius = 14f * density
     private val clipPath = Path()
-    private val rectF = RectF()
+    private val bounds = RectF()
 
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var normalizedPrayer: String = "dhuhr"
+    private var previousPrayer: String? = null
+    private var currentBitmap: Bitmap? = null
+    private var previousBitmap: Bitmap? = null
+    private var transitionStartMs: Long = 0L
+
+    private val currentMatrix = Matrix()
+    private val previousMatrix = Matrix()
+    private val pointScratch = FloatArray(2)
+
+    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+    private val atmospherePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         style = Paint.Style.FILL
     }
+    private val shimmerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
 
-    // Ambient Animation State (60fps/120fps Choreographer engine)
+    private data class GlowAnchor(
+        val normX: Float,
+        val normY: Float,
+        val radiusFactor: Float,
+        val colorArgb: Int,
+        val speed: Float,
+        val phase: Float = 0f
+    )
+
+    private data class StarAnchor(
+        val normX: Float,
+        val normY: Float,
+        val radiusDp: Float,
+        val speed: Float,
+        val phase: Float
+    )
+
+    private data class AtmosphereProfile(
+        val primaryGlow: GlowAnchor,
+        val sanctuaryGlow: GlowAnchor? = null,
+        val stars: List<StarAnchor> = emptyList(),
+        val waterShimmerX: Float? = null,
+        val waterShimmerColor: Int = Color.WHITE
+    )
+
+    private val profiles = mapOf(
+        "fajr" to AtmosphereProfile(
+            primaryGlow = GlowAnchor(0.768f, 0.205f, 0.22f, Color.argb(24, 215, 228, 255), 1.2f),
+            sanctuaryGlow = GlowAnchor(0.340f, 0.545f, 0.16f, Color.argb(28, 255, 198, 118), 2.1f, 0.7f),
+            stars = listOf(
+                StarAnchor(0.17f, 0.08f, 1.0f, 2.0f, 0.3f),
+                StarAnchor(0.32f, 0.14f, 0.9f, 2.5f, 1.7f),
+                StarAnchor(0.58f, 0.10f, 1.1f, 1.8f, 3.2f)
+            )
+        ),
+        "sunrise" to AtmosphereProfile(
+            primaryGlow = GlowAnchor(0.715f, 0.548f, 0.32f, Color.argb(26, 255, 222, 168), 1.3f),
+            waterShimmerX = 0.715f,
+            waterShimmerColor = Color.argb(38, 255, 232, 185)
+        ),
+        "dhuhr" to AtmosphereProfile(
+            primaryGlow = GlowAnchor(0.845f, 0.245f, 0.34f, Color.argb(22, 255, 255, 255), 1.1f),
+            waterShimmerX = 0.855f,
+            waterShimmerColor = Color.argb(32, 240, 250, 255)
+        ),
+        "asr" to AtmosphereProfile(
+            primaryGlow = GlowAnchor(0.782f, 0.452f, 0.34f, Color.argb(24, 255, 218, 148), 1.2f),
+            waterShimmerX = 0.782f,
+            waterShimmerColor = Color.argb(34, 255, 222, 160)
+        ),
+        "maghrib" to AtmosphereProfile(
+            primaryGlow = GlowAnchor(0.708f, 0.592f, 0.30f, Color.argb(26, 255, 184, 120), 1.4f),
+            sanctuaryGlow = GlowAnchor(0.340f, 0.545f, 0.15f, Color.argb(26, 255, 188, 102), 2.3f, 1.1f),
+            waterShimmerX = 0.708f,
+            waterShimmerColor = Color.argb(34, 255, 206, 145)
+        ),
+        "isha" to AtmosphereProfile(
+            primaryGlow = GlowAnchor(0.758f, 0.215f, 0.26f, Color.argb(24, 198, 216, 255), 1.15f),
+            sanctuaryGlow = GlowAnchor(0.340f, 0.545f, 0.16f, Color.argb(30, 255, 190, 96), 2.2f, 0.5f),
+            stars = listOf(
+                StarAnchor(0.16f, 0.11f, 1.0f, 2.2f, 0.2f),
+                StarAnchor(0.42f, 0.09f, 0.9f, 2.7f, 1.4f),
+                StarAnchor(0.60f, 0.15f, 1.0f, 1.9f, 2.9f),
+                StarAnchor(0.88f, 0.12f, 0.9f, 2.4f, 4.1f)
+            ),
+            waterShimmerX = 0.758f,
+            waterShimmerColor = Color.argb(28, 215, 228, 255)
+        )
+    )
+
     private var animTime: Float = 0f
     private var isAnimating: Boolean = false
     private var lastFrameNanos: Long = 0L
@@ -53,6 +164,10 @@ class MosqueSkyView @JvmOverloads constructor(
                 Choreographer.getInstance().postFrameCallback(this)
             }
         }
+    }
+
+    init {
+        currentBitmap = PrayerSceneBitmapGenerator.decodeSceneBitmap(context, normalizedPrayer)
     }
 
     private fun startAnimation() {
@@ -100,356 +215,160 @@ class MosqueSkyView @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        rectF.set(0f, 0f, w.toFloat(), h.toFloat())
+        bounds.set(0f, 0f, w.toFloat(), h.toFloat())
         clipPath.reset()
-        clipPath.addRoundRect(rectF, cornerRadius, cornerRadius, Path.Direction.CW)
+        clipPath.addRoundRect(bounds, cornerRadius, cornerRadius, Path.Direction.CW)
+        updateDrawMatrices()
+    }
+
+    private fun updateDrawMatrices() {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        currentBitmap?.let { bmp ->
+            PrayerSceneBitmapGenerator.computeCenterCropMatrix(
+                bmp.width.toFloat(), bmp.height.toFloat(), w, h, outMatrix = currentMatrix
+            )
+        }
+        previousBitmap?.let { bmp ->
+            PrayerSceneBitmapGenerator.computeCenterCropMatrix(
+                bmp.width.toFloat(), bmp.height.toFloat(), w, h, outMatrix = previousMatrix
+            )
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
         canvas.save()
         canvas.clipPath(clipPath)
 
-        val w = width.toFloat()
-        val h = height.toFloat()
-
-        when (currentPrayer.lowercase()) {
-            "fajr" -> drawFajrScene(canvas, w, h)
-            "asr" -> drawAsrScene(canvas, w, h)
-            "maghrib" -> drawMaghribScene(canvas, w, h)
-            "isha" -> drawIshaScene(canvas, w, h)
-            else -> drawDhuhrScene(canvas, w, h)
+        val nowMs = SystemClock.uptimeMillis()
+        val prev = previousBitmap
+        val curr = currentBitmap
+        val crossfadeProgress = if (prev != null && transitionStartMs > 0L) {
+            ((nowMs - transitionStartMs) / TRANSITION_MS.toFloat()).coerceIn(0f, 1f)
+        } else {
+            1f
         }
+
+        if (prev != null && crossfadeProgress < 1f) {
+            bitmapPaint.alpha = 255
+            canvas.drawBitmap(prev, previousMatrix, bitmapPaint)
+            if (curr != null) {
+                val eased = 1f - (1f - crossfadeProgress) * (1f - crossfadeProgress)
+                bitmapPaint.alpha = (eased * 255f).toInt().coerceIn(0, 255)
+                canvas.drawBitmap(curr, currentMatrix, bitmapPaint)
+            }
+        } else {
+            previousBitmap = null
+            previousPrayer = null
+            if (curr != null) {
+                bitmapPaint.alpha = 255
+                canvas.drawBitmap(curr, currentMatrix, bitmapPaint)
+            }
+        }
+
+        // Subtle atmospheric shimmer aligned to the current artwork's light anchors
+        curr?.let { bmp ->
+            drawAtmosphere(canvas, w, bmp.width.toFloat(), bmp.height.toFloat())
+        }
+
+        val isNightMode = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        PrayerSceneBitmapGenerator.drawGlassRimOverlay(canvas, bounds, cornerRadius, density, isNightMode)
 
         canvas.restore()
     }
 
-    private fun drawFajrScene(canvas: Canvas, w: Float, h: Float) {
-        // Sky gradient
-        val sky = LinearGradient(
-            0f, 0f, 0f, h,
-            intArrayOf(Color.parseColor("#0A1330"), Color.parseColor("#3B3F82"), Color.parseColor("#D98AA0"), Color.parseColor("#FBE3B8")),
-            floatArrayOf(0f, 0.45f, 0.75f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        paint.shader = sky
-        canvas.drawRect(0f, 0f, w, h, paint)
-        paint.shader = null
+    private fun drawAtmosphere(canvas: Canvas, viewWidth: Float, srcW: Float, srcH: Float) {
+        val profile = profiles[normalizedPrayer] ?: return
 
-        // Animated Twinkling Dawn Stars
-        val a1 = (130 + 110 * sin(animTime * 2.2f + 0.4f)).toInt().coerceIn(35, 245)
-        val a2 = (130 + 110 * sin(animTime * 2.8f + 1.8f)).toInt().coerceIn(35, 245)
-        val a3 = (130 + 110 * sin(animTime * 1.9f + 3.1f)).toInt().coerceIn(35, 245)
-        val a4 = (130 + 110 * sin(animTime * 3.1f + 4.3f)).toInt().coerceIn(35, 245)
+        drawGlowAnchor(canvas, viewWidth, srcW, srcH, profile.primaryGlow)
+        profile.sanctuaryGlow?.let { drawGlowAnchor(canvas, viewWidth, srcW, srcH, it) }
 
-        starPaint.alpha = a1; canvas.drawCircle(w * 0.15f, h * 0.18f, 2.0f, starPaint)
-        starPaint.alpha = a2; canvas.drawCircle(w * 0.38f, h * 0.12f, 1.8f, starPaint)
-        starPaint.alpha = a3; canvas.drawCircle(w * 0.65f, h * 0.22f, 2.2f, starPaint)
-        starPaint.alpha = a4; canvas.drawCircle(w * 0.85f, h * 0.14f, 1.8f, starPaint)
+        for (star in profile.stars) {
+            pointScratch[0] = star.normX * srcW
+            pointScratch[1] = star.normY * srcH
+            currentMatrix.mapPoints(pointScratch)
+            val sx = pointScratch[0]
+            val sy = pointScratch[1]
+            if (sx in 4f..(bounds.right - 4f) && sy in 4f..(bounds.bottom * 0.55f)) {
+                val wave = 0.5f + 0.5f * sin(animTime * star.speed + star.phase)
+                starPaint.alpha = (35 + wave * 125).toInt().coerceIn(25, 160)
+                canvas.drawCircle(sx, sy, star.radiusDp * density, starPaint)
+            }
+        }
 
-        // Animated Crescent Moon Halo Glow
-        val moonGlowRadius = 26f + 4f * sin(animTime * 1.5f)
-        val moonGlow = RadialGradient(
-            w * 0.22f, h * 0.28f, moonGlowRadius,
-            intArrayOf(Color.argb(90, 250, 240, 210), Color.TRANSPARENT),
+        profile.waterShimmerX?.let { shimmerNormX ->
+            val r = Color.red(profile.waterShimmerColor)
+            val g = Color.green(profile.waterShimmerColor)
+            val b = Color.blue(profile.waterShimmerColor)
+            val baseAlpha = Color.alpha(profile.waterShimmerColor)
+            for (i in 0 until 3) {
+                pointScratch[0] = shimmerNormX * srcW
+                pointScratch[1] = (0.71f + i * 0.055f) * srcH
+                currentMatrix.mapPoints(pointScratch)
+                val cx = pointScratch[0]
+                val cy = pointScratch[1]
+                val halfW = (11f - i * 2.5f) * density + sin(animTime * 1.9f + i * 1.3f) * (1.8f * density)
+                val pulse = 0.5f + 0.5f * sin(animTime * 2.1f + i * 1.1f)
+                shimmerPaint.shader = LinearGradient(
+                    cx - halfW, cy, cx + halfW, cy,
+                    intArrayOf(
+                        Color.TRANSPARENT,
+                        Color.argb((baseAlpha * pulse).toInt().coerceIn(0, 60), r, g, b),
+                        Color.TRANSPARENT
+                    ),
+                    floatArrayOf(0f, 0.5f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                canvas.drawRoundRect(
+                    cx - halfW, cy - 0.8f * density,
+                    cx + halfW, cy + 0.8f * density,
+                    density, density,
+                    shimmerPaint
+                )
+            }
+            shimmerPaint.shader = null
+        }
+    }
+
+    private fun drawGlowAnchor(
+        canvas: Canvas,
+        viewWidth: Float,
+        srcW: Float,
+        srcH: Float,
+        glow: GlowAnchor
+    ) {
+        pointScratch[0] = glow.normX * srcW
+        pointScratch[1] = glow.normY * srcH
+        currentMatrix.mapPoints(pointScratch)
+        val gx = pointScratch[0]
+        val gy = pointScratch[1]
+
+        val wave = 0.55f + 0.45f * sin(animTime * glow.speed + glow.phase)
+        val radius = viewWidth * glow.radiusFactor * (0.94f + 0.08f * wave)
+        val centerAlpha = (Color.alpha(glow.colorArgb) * wave).toInt().coerceIn(0, 64)
+        val r = Color.red(glow.colorArgb)
+        val g = Color.green(glow.colorArgb)
+        val b = Color.blue(glow.colorArgb)
+
+        atmospherePaint.shader = RadialGradient(
+            gx, gy, radius,
+            intArrayOf(Color.argb(centerAlpha, r, g, b), Color.TRANSPARENT),
             floatArrayOf(0f, 1f),
             Shader.TileMode.CLAMP
         )
-        paint.shader = moonGlow
-        canvas.drawCircle(w * 0.22f, h * 0.28f, moonGlowRadius, paint)
-        paint.shader = null
-
-        // Crescent Moon
-        paint.color = Color.parseColor("#F7ECD2")
-        paint.alpha = 210
-        val moonPath = Path().apply {
-            addCircle(w * 0.22f, h * 0.28f, 16f, Path.Direction.CW)
-            op(Path().apply { addCircle(w * 0.26f, h * 0.26f, 14f, Path.Direction.CW) }, Path.Op.DIFFERENCE)
-        }
-        canvas.drawPath(moonPath, paint)
-
-        // Distant Mountains
-        paint.color = Color.parseColor("#7A74A8")
-        paint.alpha = 230
-        val mtn1 = Path().apply {
-            moveTo(0f, h * 0.65f)
-            lineTo(w * 0.2f, h * 0.52f)
-            lineTo(w * 0.4f, h * 0.62f)
-            lineTo(w * 0.65f, h * 0.48f)
-            lineTo(w * 0.85f, h * 0.64f)
-            lineTo(w, h * 0.55f)
-            lineTo(w, h)
-            lineTo(0f, h)
-            close()
-        }
-        canvas.drawPath(mtn1, paint)
-
-        // Foreground Hills & Mosque silhouette
-        paint.color = Color.parseColor("#1B1A45")
-        paint.alpha = 255
-        val ground = Path().apply {
-            moveTo(0f, h * 0.85f)
-            quadTo(w * 0.5f, h * 0.78f, w, h * 0.82f)
-            lineTo(w, h)
-            lineTo(0f, h)
-            close()
-        }
-        canvas.drawPath(ground, paint)
-
-        drawMosqueSilhouette(canvas, w * 0.5f, h * 0.82f, 0.75f, Color.parseColor("#0D0C28"))
+        canvas.drawCircle(gx, gy, radius, atmospherePaint)
+        atmospherePaint.shader = null
     }
 
-    private fun drawDhuhrScene(canvas: Canvas, w: Float, h: Float) {
-        // Bright midday blue sky
-        val sky = LinearGradient(
-            0f, 0f, 0f, h,
-            intArrayOf(Color.parseColor("#1F66C0"), Color.parseColor("#4F9BDD"), Color.parseColor("#A5D3F2")),
-            floatArrayOf(0f, 0.55f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        paint.shader = sky
-        canvas.drawRect(0f, 0f, w, h, paint)
-
-        // Animated Sun radial glow breath
-        val sunPulse = 1.0f + 0.05f * sin(animTime * 1.6f)
-        val sunGlow = RadialGradient(
-            w * 0.72f, h * 0.2f, (w * 0.4f) * sunPulse,
-            intArrayOf(Color.argb(240, 255, 255, 255), Color.argb(80, 255, 243, 200), Color.TRANSPARENT),
-            floatArrayOf(0f, 0.4f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        paint.shader = sunGlow
-        canvas.drawCircle(w * 0.72f, h * 0.2f, (w * 0.4f) * sunPulse, paint)
-
-        // Sun disk
-        paint.shader = null
-        paint.color = Color.parseColor("#FFFDF0")
-        canvas.drawCircle(w * 0.72f, h * 0.2f, 14f, paint)
-
-        // Animated Drifting Clouds (smooth wrapping)
-        paint.color = Color.WHITE
-        paint.alpha = 220
-        val cloud1X = ((w * 0.25f + animTime * 12f) % (w + 80f)) - 40f
-        val cloud2X = ((w * 0.8f + animTime * 7f) % (w + 80f)) - 40f
-        drawCloud(canvas, cloud1X, h * 0.26f, 32f)
-        drawCloud(canvas, cloud2X, h * 0.42f, 26f)
-
-        // Sand base
-        paint.color = Color.parseColor("#EBD9AE")
-        paint.alpha = 255
-        canvas.drawRect(0f, h * 0.75f, w, h, paint)
-
-        // White Mosque with gold finial
-        drawMosqueSilhouette(canvas, w * 0.5f, h * 0.76f, 0.95f, Color.parseColor("#F6F1E4"))
-
-        // Golden dome finial with gentle sparkle
-        paint.color = Color.parseColor("#E8B84F")
-        val finialR = 2.5f + 0.4f * sin(animTime * 2.5f)
-        canvas.drawCircle(w * 0.5f, h * 0.53f, finialR, paint)
-    }
-
-    private fun drawAsrScene(canvas: Canvas, w: Float, h: Float) {
-        // Golden afternoon sky
-        val sky = LinearGradient(
-            0f, 0f, 0f, h,
-            intArrayOf(Color.parseColor("#2D5F9E"), Color.parseColor("#E6B070"), Color.parseColor("#F7D79A")),
-            floatArrayOf(0f, 0.55f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        paint.shader = sky
-        canvas.drawRect(0f, 0f, w, h, paint)
-
-        // Animated Lowered sun breathing glow
-        val sunPulse = 1.0f + 0.04f * sin(animTime * 1.3f)
-        val sunGlow = RadialGradient(
-            w * 0.78f, h * 0.35f, (w * 0.4f) * sunPulse,
-            intArrayOf(Color.argb(230, 255, 233, 184), Color.argb(60, 255, 200, 120), Color.TRANSPARENT),
-            floatArrayOf(0f, 0.4f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        paint.shader = sunGlow
-        canvas.drawCircle(w * 0.78f, h * 0.35f, (w * 0.4f) * sunPulse, paint)
-
-        paint.shader = null
-        paint.color = Color.parseColor("#FFF1CC")
-        canvas.drawCircle(w * 0.78f, h * 0.35f, 12f, paint)
-
-        // Animated afternoon wisps
-        val wispX = ((w * 0.3f + animTime * 9f) % (w + 80f)) - 40f
-        paint.color = Color.argb(160, 255, 240, 210)
-        drawCloud(canvas, wispX, h * 0.22f, 22f)
-
-        // Warm brown sand ground
-        paint.color = Color.parseColor("#B77A45")
-        canvas.drawRect(0f, h * 0.78f, w, h, paint)
-
-        // Mosque silhouette
-        drawMosqueSilhouette(canvas, w * 0.46f, h * 0.78f, 0.95f, Color.parseColor("#52301F"))
-    }
-
-    private fun drawMaghribScene(canvas: Canvas, w: Float, h: Float) {
-        // Sunset twilight gradient
-        val sky = LinearGradient(
-            0f, 0f, 0f, h,
-            intArrayOf(Color.parseColor("#1D1B4B"), Color.parseColor("#7A2F6E"), Color.parseColor("#E2553F"), Color.parseColor("#FFD27A")),
-            floatArrayOf(0f, 0.4f, 0.7f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        paint.shader = sky
-        canvas.drawRect(0f, 0f, w, h, paint)
-
-        // Setting sun glow
-        val sunGlow = RadialGradient(
-            w * 0.54f, h * 0.75f, (w * 0.35f) * (1f + 0.04f * sin(animTime * 1.5f)),
-            intArrayOf(Color.argb(130, 255, 210, 120), Color.TRANSPARENT),
-            floatArrayOf(0f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        paint.shader = sunGlow
-        canvas.drawCircle(w * 0.54f, h * 0.75f, (w * 0.35f) * (1f + 0.04f * sin(animTime * 1.5f)), paint)
-        paint.shader = null
-
-        // Setting sun on horizon
-        paint.color = Color.parseColor("#FFE9B5")
-        val sunRect = RectF(w * 0.4f, h * 0.65f, w * 0.68f, h * 0.85f)
-        canvas.drawArc(sunRect, 180f, 180f, true, paint)
-
-        // Sea / Reflection
-        paint.color = Color.parseColor("#26173B")
-        canvas.drawRect(0f, h * 0.75f, w, h, paint)
-
-        // Animated Shimmering Water Ripples
-        val waveShift1 = sin(animTime * 2.8f) * 3f
-        val waveShift2 = sin(animTime * 2.8f + 1.2f) * 2.5f
-        val waveShift3 = sin(animTime * 2.8f + 2.4f) * 2f
-
-        paint.color = Color.parseColor("#FFE9B5")
-        paint.alpha = (140 + (25 * sin(animTime * 2f))).toInt().coerceIn(100, 180)
-        canvas.drawRoundRect(w * 0.48f - waveShift1, h * 0.78f, w * 0.60f + waveShift1, h * 0.80f, 2f, 2f, paint)
-        canvas.drawRoundRect(w * 0.50f - waveShift2, h * 0.82f, w * 0.58f + waveShift2, h * 0.835f, 2f, 2f, paint)
-        canvas.drawRoundRect(w * 0.52f - waveShift3, h * 0.85f, w * 0.56f + waveShift3, h * 0.865f, 2f, 2f, paint)
-
-        // Dark Mosque silhouette
-        drawMosqueSilhouette(canvas, w * 0.28f, h * 0.75f, 0.72f, Color.parseColor("#14091F"))
-    }
-
-    private fun drawIshaScene(canvas: Canvas, w: Float, h: Float) {
-        // Deep night sky
-        val sky = LinearGradient(
-            0f, 0f, 0f, h,
-            intArrayOf(Color.parseColor("#050814"), Color.parseColor("#0A1028"), Color.parseColor("#181B38"), Color.parseColor("#241E38")),
-            floatArrayOf(0f, 0.4f, 0.8f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        paint.shader = sky
-        canvas.drawRect(0f, 0f, w, h, paint)
-
-        // Animated Twinkling Constellation Stars
-        val a1 = (140 + 100 * sin(animTime * 2.1f + 0.2f)).toInt().coerceIn(40, 245)
-        val a2 = (140 + 100 * sin(animTime * 2.7f + 1.5f)).toInt().coerceIn(40, 245)
-        val a3 = (140 + 100 * sin(animTime * 1.8f + 2.8f)).toInt().coerceIn(40, 245)
-        val a4 = (140 + 100 * sin(animTime * 3.3f + 4.1f)).toInt().coerceIn(40, 245)
-        val a5 = (140 + 100 * sin(animTime * 2.4f + 5.2f)).toInt().coerceIn(40, 245)
-
-        starPaint.alpha = a1; canvas.drawCircle(w * 0.16f, h * 0.15f, 1.8f, starPaint)
-        starPaint.alpha = a2; canvas.drawCircle(w * 0.45f, h * 0.12f, 1.4f, starPaint)
-        starPaint.alpha = a3; canvas.drawCircle(w * 0.75f, h * 0.22f, 2.0f, starPaint)
-        starPaint.alpha = a4; canvas.drawCircle(w * 0.90f, h * 0.10f, 1.6f, starPaint)
-        starPaint.alpha = a5; canvas.drawCircle(w * 0.32f, h * 0.32f, 1.5f, starPaint)
-
-        // Animated Soft lunar halo glow breath
-        val moonPulse = 1.0f + 0.05f * sin(animTime * 1.2f)
-        val moonGlow = RadialGradient(
-            w * 0.72f, h * 0.26f, (w * 0.35f) * moonPulse,
-            intArrayOf(Color.argb(120, 200, 210, 255), Color.TRANSPARENT),
-            floatArrayOf(0f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        paint.shader = moonGlow
-        canvas.drawCircle(w * 0.72f, h * 0.26f, (w * 0.35f) * moonPulse, paint)
-
-        // Crescent Moon
-        paint.shader = null
-        paint.color = Color.parseColor("#F4EED8")
-        paint.alpha = 240
-        val moon = Path().apply {
-            addCircle(w * 0.72f, h * 0.26f, 18f, Path.Direction.CW)
-            op(Path().apply { addCircle(w * 0.76f, h * 0.23f, 15f, Path.Direction.CW) }, Path.Op.DIFFERENCE)
-        }
-        canvas.drawPath(moon, paint)
-
-        // Dark hill ground
-        paint.color = Color.parseColor("#0A091A")
-        val ground = Path().apply {
-            moveTo(0f, h * 0.82f)
-            quadTo(w * 0.4f, h * 0.78f, w, h * 0.84f)
-            lineTo(w, h)
-            lineTo(0f, h)
-            close()
-        }
-        canvas.drawPath(ground, paint)
-
-        // Dark Mosque with illuminated arched windows
-        drawMosqueSilhouette(canvas, w * 0.5f, h * 0.82f, 0.85f, Color.parseColor("#05070E"))
-
-        // Animated warm lantern window flicker inside the mosque
-        val flicker = (sin(animTime * 4.2f) * cos(animTime * 2.3f)).toFloat()
-        val winAlpha = (210 + (35 * flicker)).toInt().coerceIn(160, 250)
-        paint.color = Color.parseColor("#E8B84F")
-        paint.alpha = winAlpha
-        canvas.drawRoundRect(w * 0.44f, h * 0.77f, w * 0.47f, h * 0.81f, 3f, 3f, paint)
-        canvas.drawRoundRect(w * 0.49f, h * 0.76f, w * 0.52f, h * 0.81f, 3f, 3f, paint)
-        canvas.drawRoundRect(w * 0.54f, h * 0.77f, w * 0.57f, h * 0.81f, 3f, 3f, paint)
-    }
-
-    private fun drawCloud(canvas: Canvas, cx: Float, cy: Float, radius: Float) {
-        canvas.drawCircle(cx, cy, radius * 0.7f, paint)
-        canvas.drawCircle(cx - radius * 0.6f, cy + radius * 0.2f, radius * 0.5f, paint)
-        canvas.drawCircle(cx + radius * 0.6f, cy + radius * 0.2f, radius * 0.5f, paint)
-        canvas.drawRoundRect(cx - radius * 0.8f, cy, cx + radius * 0.8f, cy + radius * 0.5f, 6f, 6f, paint)
-    }
-
-    private fun drawMosqueSilhouette(canvas: Canvas, cx: Float, base: Float, scale: Float, color: Int) {
-        paint.color = color
-        paint.alpha = 255
-
-        val domeR = 26f * scale
-        val domePath = Path().apply {
-            val rect = RectF(cx - domeR, base - domeR * 1.6f, cx + domeR, base + domeR * 0.4f)
-            arcTo(rect, 180f, 180f, true)
-            lineTo(cx + domeR, base)
-            lineTo(cx - domeR, base)
-            close()
-        }
-        canvas.drawPath(domePath, paint)
-
-        // Main hall base
-        val hallW = 76f * scale
-        val hallH = 20f * scale
-        canvas.drawRect(cx - hallW / 2, base - hallH, cx + hallW / 2, base, paint)
-
-        // Left Minaret
-        val minW = 6f * scale
-        val minH = 55f * scale
-        val leftMinX = cx - hallW * 0.45f
-        canvas.drawRect(leftMinX, base - minH, leftMinX + minW, base, paint)
-        val leftCap = Path().apply {
-            moveTo(leftMinX - 2f * scale, base - minH)
-            lineTo(leftMinX + minW / 2, base - minH - 12f * scale)
-            lineTo(leftMinX + minW + 2f * scale, base - minH)
-            close()
-        }
-        canvas.drawPath(leftCap, paint)
-
-        // Right Minaret
-        val rightMinX = cx + hallW * 0.45f - minW
-        canvas.drawRect(rightMinX, base - minH, rightMinX + minW, base, paint)
-        val rightCap = Path().apply {
-            moveTo(rightMinX - 2f * scale, base - minH)
-            lineTo(rightMinX + minW / 2, base - minH - 12f * scale)
-            lineTo(rightMinX + minW + 2f * scale, base - minH)
-            close()
-        }
-        canvas.drawPath(rightCap, paint)
+    private companion object {
+        const val TRANSITION_MS = 360L
     }
 }
