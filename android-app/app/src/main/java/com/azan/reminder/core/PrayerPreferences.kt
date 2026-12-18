@@ -77,7 +77,7 @@ class PrayerPreferences(context: Context) {
     }
 
     var remindBeforeMinutes: Int
-        get() = prefs.getInt("remind_before_minutes", 10)
+        get() = prefs.getInt("remind_before_minutes", AstronomicalCalculator.PRE_PRAYER_REMINDER_MINUTES)
         set(value) = prefs.edit().putInt("remind_before_minutes", value).apply()
 
     var adhanSound: String

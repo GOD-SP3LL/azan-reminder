@@ -66,6 +66,38 @@ data class PrayerSchedule(
 
 object AstronomicalCalculator {
 
+    const val PRE_PRAYER_REMINDER_MINUTES = 5
+    const val PRE_PRAYER_REMINDER_MILLIS = PRE_PRAYER_REMINDER_MINUTES * 60_000L
+
+    /**
+     * Compact countdown string used inside circular widget gauges and compact labels.
+     * Displays hours+minutes (>1h), minutes down to 1m (5m..1m), and seconds below 1m (59s..1s).
+     */
+    fun formatCompactRemaining(remainingMillis: Long): String {
+        val clamped = max(0L, remainingMillis)
+        if (clamped <= 0L) return "Now"
+        if (clamped < 60_000L) {
+            val secs = ((clamped + 500L) / 1000L).coerceIn(1L, 59L)
+            return "${secs}s"
+        }
+        val hours = clamped / 3_600_000L
+        return if (hours > 0L) {
+            val mins = (clamped % 3_600_000L) / 60_000L
+            "${hours}h ${mins}m"
+        } else {
+            val mins = ((clamped + 58_000L) / 60_000L).coerceIn(1L, 59L)
+            "${mins}m"
+        }
+    }
+
+    /**
+     * Prefixed countdown phrase ("in 5m", "in 45s", or "now").
+     */
+    fun formatInRemaining(remainingMillis: Long): String {
+        val compact = formatCompactRemaining(remainingMillis)
+        return if (compact == "Now") "now" else "in $compact"
+    }
+
     val PRESET_CITIES = listOf(
         CityLocation("New York, NY", "USA", Coordinates(40.7128, -74.0060), CalculationAuthority.ISNA, "America/New_York"),
         CityLocation("Makkah", "Saudi Arabia", Coordinates(21.4225, 39.8262), CalculationAuthority.UMM_AL_QURA, "Asia/Riyadh"),
@@ -266,9 +298,7 @@ object AstronomicalCalculator {
         }
 
         val remainingMillis = max(0L, nextPrayerTarget - now)
-        val hoursRemaining = remainingMillis / (3600 * 1000L)
-        val minsRemaining = (remainingMillis % (3600 * 1000L)) / (60 * 1000L)
-        val formattedRemaining = "in ${hoursRemaining}h ${minsRemaining}m"
+        val formattedRemaining = formatInRemaining(remainingMillis)
 
         val totalDuration = max(1L, nextPrayerTarget - currentPrayerStart)
         val elapsed = now - currentPrayerStart

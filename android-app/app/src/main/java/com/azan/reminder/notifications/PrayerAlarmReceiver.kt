@@ -3,6 +3,7 @@ package com.azan.reminder.notifications
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.azan.reminder.AzanWidgetProvider
 import com.azan.reminder.core.AstronomicalCalculator
 import com.azan.reminder.core.PrayerPreferences
 import java.text.SimpleDateFormat
@@ -17,7 +18,6 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
 
         val prayerKey = intent.getStringExtra(PrayerAlarmScheduler.EXTRA_PRAYER_KEY) ?: return
         if (!prefs.isPrayerNotificationEnabled(prayerKey)) {
-            // Notifications for this specific prayer were turned off by user
             return
         }
 
@@ -47,9 +47,19 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
             else -> schedule.isha
         }
 
-        val capitalizedName = prayerKey.replaceFirstChar { it.uppercase() }
+        val isReminder = intent.getBooleanExtra(PrayerAlarmScheduler.EXTRA_IS_REMINDER, false)
+        if (isReminder) {
+            val targetTimeMillis = intent.getLongExtra(PrayerAlarmScheduler.EXTRA_TARGET_TIME_MILLIS, prayerDate.time)
+            if (targetTimeMillis > now) {
+                PrayerCountdownService.start(context, prayerKey, targetTimeMillis, city.name)
+            }
+            return
+        }
 
-        // Deliver notification on lockscreen, status bar, and heads-up banner
+        // Exact Azan time reached: end any active pre-prayer countdown cleanly and post Adhan notification
+        PrayerCountdownService.stop(context, removeNotification = false)
+        val capitalizedName = prayerKey.replaceFirstChar { it.uppercase(Locale.US) }
+
         PrayerNotificationManager.showAdhanNotification(
             context = context,
             prayerName = capitalizedName,
@@ -59,16 +69,12 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
             authorityTitle = prefs.authority.title
         )
 
-        // Record timestamp
         rawPrefs.edit()
             .putLong("global_last_notified_timestamp", now)
             .putLong("last_notified_ts_${prayerKey.lowercase(Locale.US)}", now)
             .apply()
 
-        // Update home screen widgets to immediately reflect current prayer
-        com.azan.reminder.AzanWidgetProvider.updateAllWidgets(context)
-
-        // Reschedule alarms for upcoming prayers
+        AzanWidgetProvider.updateAllWidgets(context)
         PrayerAlarmScheduler.scheduleAllPrayerAlarms(context)
     }
 }
