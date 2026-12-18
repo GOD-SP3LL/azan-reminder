@@ -3,7 +3,7 @@
     android:id="@+id/notif_expanded_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="#1C1C1E"
+    android:background="@drawable/bg_notification_card_dark"
     android:gravity="center_vertical"
     android:orientation="horizontal"
     android:padding="12dp">
@@ -32,7 +32,7 @@
             android:gravity="end"
             android:letterSpacing="0.12"
             android:text="ASR"
-            android:textColor="#FFA726"
+            android:textColor="#F2B15A"
             android:textSize="10sp"
             android:textStyle="bold" />
 
@@ -60,16 +60,14 @@
             android:textColor="#D1D1D6"
             android:textSize="12sp" />
 
-        <!-- 4dp Progress Bar -->
-        <ProgressBar
+        <!-- 4dp Dynamic Prayer-Colored Progress Bar -->
+        <ImageView
             android:id="@+id/notif_progress"
             android:layout_width="match_parent"
             android:layout_height="4dp"
             android:layout_marginTop="6dp"
-            android:max="100"
-            android:progress="75"
-            android:indeterminate="false"
-            android:progressDrawable="@drawable/widget_progress_bar" />
+            android:contentDescription="Prayer progress"
+            android:scaleType="fitXY" />
 
         <!-- Footer: 6 Safar 1448H · New York, NY -->
         <TextView
@@ -77,8 +75,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
+            android:gravity="end"
             android:text="6 Safar 1448H · New York, NY"
-            android:textColor="#8E8E93"
+            android:textColor="#94A3B8"
             android:textSize="10sp" />
     </LinearLayout>
 </LinearLayout>

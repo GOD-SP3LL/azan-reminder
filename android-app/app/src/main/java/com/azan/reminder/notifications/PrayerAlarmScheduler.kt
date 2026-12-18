@@ -17,6 +17,7 @@ object PrayerAlarmScheduler {
     const val ACTION_PRAYER_ALARM = "com.azan.reminder.ACTION_PRAYER_ALARM"
     const val EXTRA_PRAYER_KEY = "extra_prayer_key"
     const val EXTRA_IS_REMINDER = "extra_is_reminder"
+    const val EXTRA_TARGET_TIME_MILLIS = "extra_target_time_millis"
 
     val PRAYER_KEYS = listOf("fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha")
 
@@ -32,9 +33,12 @@ object PrayerAlarmScheduler {
         }
     }
 
+    fun getReminderRequestCode(prayerKey: String): Int = getRequestCode(prayerKey) + 100
+
     /**
-     * Schedules exact, reliable alarms for ALL prayers that the user has enabled.
-     * Each prayer has its own independent alarm slot so no prayer is missed.
+     * Schedules exact alarms for ALL enabled prayers:
+     * 1) exact Azan time alarm (request codes 601..606), and
+     * 2) 5-minute pre-Azan lockscreen reminder alarm (request codes 701..706).
      */
     fun scheduleAllPrayerAlarms(context: Context) {
         val prefs = PrayerPreferences(context)
@@ -47,7 +51,6 @@ object PrayerAlarmScheduler {
         val now = System.currentTimeMillis()
         val city = prefs.getCityLocation()
 
-        // 1. Calculate today's schedule
         val todaySchedule = AstronomicalCalculator.calculate(
             coordinates = city.coordinates,
             date = Date(now),
@@ -57,7 +60,6 @@ object PrayerAlarmScheduler {
             highLatitudeRule = prefs.highLatitudeRule
         )
 
-        // 2. Calculate tomorrow's schedule
         val calTomorrow = Calendar.getInstance().apply {
             timeInMillis = now
             add(Calendar.DAY_OF_YEAR, 1)
@@ -71,6 +73,8 @@ object PrayerAlarmScheduler {
             highLatitudeRule = prefs.highLatitudeRule
         )
 
+        val leadMillis = AstronomicalCalculator.PRE_PRAYER_REMINDER_MILLIS
+
         for (prayerKey in PRAYER_KEYS) {
             val isEnabled = prefs.isPrayerNotificationEnabled(prayerKey)
             if (!isEnabled) {
@@ -81,22 +85,37 @@ object PrayerAlarmScheduler {
             val todayTime = getPrayerTime(todaySchedule, prayerKey)
             val tomorrowTime = getPrayerTime(tomorrowSchedule, prayerKey)
 
-            // If today's prayer time is at least 10 seconds in the future, schedule for today;
-            // otherwise, schedule for tomorrow.
+            // 1. Exact Azan Alarm
             val targetMillis = if (todayTime > now + 10_000L) todayTime else tomorrowTime
-
-            val requestCode = getRequestCode(prayerKey)
-            val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
+            val adhanIntent = Intent(context, PrayerAlarmReceiver::class.java).apply {
                 action = ACTION_PRAYER_ALARM
                 putExtra(EXTRA_PRAYER_KEY, prayerKey)
                 putExtra(EXTRA_IS_REMINDER, false)
+                putExtra(EXTRA_TARGET_TIME_MILLIS, targetMillis)
             }
-            val pendingIntent = PendingIntent.getBroadcast(
-                context, requestCode, intent,
+            val adhanPending = PendingIntent.getBroadcast(
+                context, getRequestCode(prayerKey), adhanIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            setExactAlarm(alarmManager, targetMillis, adhanPending)
 
-            setExactAlarm(alarmManager, targetMillis, pendingIntent)
+            // 2. 5-Minute Pre-Azan Lockscreen Reminder Alarm
+            val todayReminderMillis = todayTime - leadMillis
+            val tomorrowReminderMillis = tomorrowTime - leadMillis
+            val reminderPrayerTarget = if (todayReminderMillis > now + 5_000L) todayTime else tomorrowTime
+            val reminderTriggerMillis = if (todayReminderMillis > now + 5_000L) todayReminderMillis else tomorrowReminderMillis
+
+            val reminderIntent = Intent(context, PrayerAlarmReceiver::class.java).apply {
+                action = ACTION_PRAYER_ALARM
+                putExtra(EXTRA_PRAYER_KEY, prayerKey)
+                putExtra(EXTRA_IS_REMINDER, true)
+                putExtra(EXTRA_TARGET_TIME_MILLIS, reminderPrayerTarget)
+            }
+            val reminderPending = PendingIntent.getBroadcast(
+                context, getReminderRequestCode(prayerKey), reminderIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            setExactAlarm(alarmManager, reminderTriggerMillis, reminderPending)
         }
     }
 
@@ -109,17 +128,18 @@ object PrayerAlarmScheduler {
 
     fun cancelPrayerAlarm(context: Context, prayerKey: String) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val requestCode = getRequestCode(prayerKey)
-        val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
-            action = ACTION_PRAYER_ALARM
-        }
-        val pi = PendingIntent.getBroadcast(
-            context, requestCode, intent,
-            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-        )
-        if (pi != null) {
-            alarmManager.cancel(pi)
-            pi.cancel()
+        for (code in listOf(getRequestCode(prayerKey), getReminderRequestCode(prayerKey))) {
+            val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
+                action = ACTION_PRAYER_ALARM
+            }
+            val pi = PendingIntent.getBroadcast(
+                context, code, intent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (pi != null) {
+                alarmManager.cancel(pi)
+                pi.cancel()
+            }
         }
     }
 
@@ -131,6 +151,7 @@ object PrayerAlarmScheduler {
             action = ACTION_PRAYER_ALARM
             putExtra(EXTRA_PRAYER_KEY, prayerKey)
             putExtra(EXTRA_IS_REMINDER, false)
+            putExtra(EXTRA_TARGET_TIME_MILLIS, targetMillis)
         }
         val snoozePending = PendingIntent.getBroadcast(
             context, 503, snoozeIntent,
@@ -141,8 +162,13 @@ object PrayerAlarmScheduler {
     }
 
     fun cancelAllAlarms(context: Context) {
+        PrayerCountdownService.stop(context, removeNotification = true)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val codes = listOf(501, 502, 503, 601, 602, 603, 604, 605, 606)
+        val codes = listOf(
+            501, 502, 503,
+            601, 602, 603, 604, 605, 606,
+            701, 702, 703, 704, 705, 706
+        )
         for (code in codes) {
             val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
                 action = ACTION_PRAYER_ALARM
