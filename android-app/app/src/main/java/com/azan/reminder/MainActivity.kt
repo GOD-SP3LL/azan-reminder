@@ -30,6 +30,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.MotionEvent
 import android.view.Surface
 import android.view.View
 import android.view.ViewGroup
@@ -877,9 +878,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val nextPrayerTime = formatPrayerDate(getPrayerDate(schedule, schedule.nextPrayer))
         tb.tvHeroTime.text = nextPrayerTime
 
-        val hoursRemaining = schedule.timeRemainingMillis / (3600 * 1000L)
-        val minsRemaining = (schedule.timeRemainingMillis % (3600 * 1000L)) / (60 * 1000L)
-        val countdownText = if (hoursRemaining > 0) "in ${hoursRemaining}h ${minsRemaining}m" else "in ${minsRemaining}m"
+        val countdownText = AstronomicalCalculator.formatInRemaining(schedule.timeRemainingMillis)
         tb.tvHeroCountdown.text = countdownText
 
         // Linear Progress Indicator with dynamic prayer accent color
@@ -1924,30 +1923,35 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             tvTime.text = timeFormat.format(adjusted)
         }
 
+        val offsets = IntArray(prayerKeys.size) { prefs.getAdjustment(prayerKeys[it]) }
+
         for (i in prayerKeys.indices) {
             val key = prayerKeys[i]
-            var currentOffset = prefs.getAdjustment(key)
-            updateRow(i, currentOffset)
+            updateRow(i, offsets[i])
 
             val inc = includes[i]
             val btnMinus = inc.findViewById<View>(R.id.btn_adj_minus)
             val btnPlus = inc.findViewById<View>(R.id.btn_adj_plus)
 
-            IosAnimationHelper.attachSpringPress(btnMinus, targetScale = 0.86f) {
-                if (currentOffset > -60) {
-                    IosHaptics.selectionTick(this)
-                    currentOffset--
-                    prefs.setAdjustment(key, currentOffset)
-                    updateRow(i, currentOffset)
+            attachAdjustmentStepper(btnMinus) {
+                if (offsets[i] > -60) {
+                    offsets[i]--
+                    prefs.setAdjustment(key, offsets[i])
+                    updateRow(i, offsets[i])
+                    true
+                } else {
+                    false
                 }
             }
 
-            IosAnimationHelper.attachSpringPress(btnPlus, targetScale = 0.86f) {
-                if (currentOffset < 60) {
-                    IosHaptics.selectionTick(this)
-                    currentOffset++
-                    prefs.setAdjustment(key, currentOffset)
-                    updateRow(i, currentOffset)
+            attachAdjustmentStepper(btnPlus) {
+                if (offsets[i] < 60) {
+                    offsets[i]++
+                    prefs.setAdjustment(key, offsets[i])
+                    updateRow(i, offsets[i])
+                    true
+                } else {
+                    false
                 }
             }
         }
@@ -1957,6 +1961,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             IosHaptics.mediumImpact(this)
             prefs.resetAllAdjustments()
             for (i in prayerKeys.indices) {
+                offsets[i] = 0
                 updateRow(i, 0)
             }
         }
@@ -1972,6 +1977,62 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
 
         dialog.show()
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun attachAdjustmentStepper(button: View, onStep: () -> Boolean) {
+        val repeatHandler = Handler(Looper.getMainLooper())
+        var isHeld = false
+
+        val repeatRunnable = object : Runnable {
+            override fun run() {
+                if (!isHeld || !button.isAttachedToWindow) return
+                if (onStep()) {
+                    IosHaptics.selectionTick(button.context)
+                    repeatHandler.postDelayed(this, 70L)
+                } else {
+                    isHeld = false
+                }
+            }
+        }
+
+        button.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    isHeld = true
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    v.animate().cancel()
+                    v.animate()
+                        .scaleX(0.88f)
+                        .scaleY(0.88f)
+                        .alpha(0.82f)
+                        .setDuration(60L)
+                        .start()
+                    if (onStep()) {
+                        IosHaptics.selectionTick(v.context)
+                        repeatHandler.removeCallbacks(repeatRunnable)
+                        repeatHandler.postDelayed(repeatRunnable, 380L)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    isHeld = false
+                    repeatHandler.removeCallbacks(repeatRunnable)
+                    v.animate().cancel()
+                    v.animate()
+                        .scaleX(1.0f)
+                        .scaleY(1.0f)
+                        .alpha(1.0f)
+                        .setDuration(110L)
+                        .start()
+                    if (event.actionMasked == MotionEvent.ACTION_UP) {
+                        v.performClick()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
     }
 
     // ==========================================
@@ -2353,14 +2414,18 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     // ==========================================
     private var lastWidgetPrayer: String? = null
     private var lastWidgetMinute: Int = -1
+    private var lastWidgetSecond: Int = -1
     private var lastWidgetCity: String? = null
 
     private fun updateWidgetPreferences(schedule: PrayerSchedule, cityName: String, force: Boolean = false) {
-        val currentMinute = Calendar.getInstance().get(Calendar.MINUTE)
+        val cal = Calendar.getInstance()
+        val currentMinute = cal.get(Calendar.MINUTE)
+        val currentSecond = if (schedule.timeRemainingMillis <= 60_000L) cal.get(Calendar.SECOND) else -1
         if (!force &&
             cityName == lastWidgetCity &&
             schedule.currentPrayer == lastWidgetPrayer &&
-            currentMinute == lastWidgetMinute
+            currentMinute == lastWidgetMinute &&
+            currentSecond == lastWidgetSecond
         ) {
             return // Throttled: Skip redundant flash writes & IPC launcher broadcasts
         }
@@ -2368,6 +2433,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         lastWidgetCity = cityName
         lastWidgetPrayer = schedule.currentPrayer
         lastWidgetMinute = currentMinute
+        lastWidgetSecond = currentSecond
 
         val widgetPrefs = getSharedPreferences("azan_widget_prefs", Context.MODE_PRIVATE)
         val currentPrayerArabic = getArabicName(schedule.currentPrayer)
