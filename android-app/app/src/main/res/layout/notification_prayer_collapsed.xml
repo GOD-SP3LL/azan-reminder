@@ -3,7 +3,7 @@
     android:id="@+id/notif_collapsed_root"
     android:layout_width="match_parent"
     android:layout_height="64dp"
-    android:background="@color/card_dark"
+    android:background="@drawable/bg_notification_card_dark"
     android:gravity="center_vertical"
     android:orientation="horizontal"
     android:paddingHorizontal="16dp">
@@ -13,9 +13,8 @@
         android:id="@+id/notif_dot"
         android:layout_width="8dp"
         android:layout_height="8dp"
-        android:background="@drawable/bg_pill_button"
-        android:backgroundTint="@color/accent_blue"
-        android:contentDescription="Dot" />
+        android:contentDescription="Dot"
+        android:src="@drawable/ic_notif_dot" />
 
     <!-- Center Details -->
     <LinearLayout
@@ -30,7 +29,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="DHUHR · 1:03 PM"
-            android:textColor="@color/text_white"
+            android:textColor="#EDEDF2"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -40,7 +39,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:text="It's time for prayer · New York, NY"
-            android:textColor="@color/text_secondary"
+            android:textColor="#94A3B8"
             android:textSize="11sp" />
     </LinearLayout>
 
@@ -51,7 +50,7 @@
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp"
         android:text="الظهر"
-        android:textColor="@color/accent_blue"
+        android:textColor="#8FD0FF"
         android:textSize="18sp"
         android:textStyle="bold" />
 </LinearLayout>

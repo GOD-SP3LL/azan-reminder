@@ -14,14 +14,14 @@ object PrayerGaugeBitmapGenerator {
         progressPercent: Int,
         accentColor: Int,
         isLight: Boolean,
-        sizeDp: Int = 92
+        sizeDp: Int = 84
     ): Bitmap {
         val density = context.resources.displayMetrics.density
         val sizePx = (sizeDp * density).toInt().coerceAtLeast(1)
         val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
-        val strokeWidth = 8.5f * density
+        val strokeWidth = 6.5f * density
         val halfStroke = strokeWidth / 2f
         val rectF = RectF(
             halfStroke + 1f,

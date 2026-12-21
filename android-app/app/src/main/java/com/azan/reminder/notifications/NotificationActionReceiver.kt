@@ -15,20 +15,24 @@ class NotificationActionReceiver : BroadcastReceiver() {
 
         when (intent.action) {
             PrayerNotificationManager.ACTION_PRAYED -> {
+                PrayerCountdownService.stop(context, removeNotification = true)
                 PrayerNotificationManager.dismissNotification(context, prayerKey)
                 Toast.makeText(context, "Marked as prayed", Toast.LENGTH_SHORT).show()
             }
             PrayerNotificationManager.ACTION_SNOOZE_5 -> {
+                PrayerCountdownService.stop(context, removeNotification = true)
                 PrayerNotificationManager.dismissNotification(context, prayerKey)
                 PrayerAlarmScheduler.scheduleCustomDelayAlarm(context, prayerKey, 5)
                 Toast.makeText(context, "Snoozed for 5 minutes", Toast.LENGTH_SHORT).show()
             }
             PrayerNotificationManager.ACTION_REMIND_10 -> {
+                PrayerCountdownService.stop(context, removeNotification = true)
                 PrayerNotificationManager.dismissNotification(context, prayerKey)
                 PrayerAlarmScheduler.scheduleCustomDelayAlarm(context, prayerKey, 10)
                 Toast.makeText(context, "Will remind in 10 minutes", Toast.LENGTH_SHORT).show()
             }
             PrayerNotificationManager.ACTION_MUTE_TODAY -> {
+                PrayerCountdownService.stop(context, removeNotification = true)
                 PrayerNotificationManager.dismissNotification(context, prayerKey)
                 val todayStr = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
                 val prefs = context.getSharedPreferences("azan_prefs", Context.MODE_PRIVATE)

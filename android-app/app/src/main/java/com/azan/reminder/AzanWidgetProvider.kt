@@ -140,17 +140,16 @@ class AzanWidgetProvider : AppWidgetProvider() {
             val currDate = getPrayerDate(schedule, schedule.currentPrayer)
             val nextDate = getPrayerDate(schedule, schedule.nextPrayer)
 
-            val hoursRemaining = schedule.timeRemainingMillis / (3600 * 1000L)
-            val minsRemaining = (schedule.timeRemainingMillis % (3600 * 1000L)) / (60 * 1000L)
-            val timeRemainingStr = if (hoursRemaining > 0) "${hoursRemaining}h ${minsRemaining}m" else "${minsRemaining}m"
+            val timeRemainingStr = AstronomicalCalculator.formatCompactRemaining(schedule.timeRemainingMillis)
+            val badgeText = AstronomicalCalculator.formatInRemaining(schedule.timeRemainingMillis)
 
-            // 1. Left Card: Circular Ring Gauge (72dp)
+            // 1. Left Card: Circular Ring Gauge (84dp)
             val ringBitmap = PrayerGaugeBitmapGenerator.generateGaugeRing(
                 context,
                 schedule.progressPercent,
                 accentColor,
                 isLight,
-                72
+                84
             )
             views.setImageViewBitmap(R.id.widget_gauge_ring, ringBitmap)
             views.setTextViewText(R.id.widget_gauge_time, timeRemainingStr)
@@ -176,12 +175,18 @@ class AzanWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_next_time, timeFormat.format(nextDate))
             views.setTextColor(R.id.widget_next_time, if (isLight) Color.parseColor("#1C1C1E") else Color.WHITE)
 
-            val badgeText = if (hoursRemaining > 0) "in ${hoursRemaining}h ${minsRemaining}m" else "in ${minsRemaining}m"
             views.setTextViewText(R.id.widget_next_badge, badgeText)
             views.setTextColor(R.id.widget_next_badge, if (isLight) Color.parseColor("#9A580A") else Color.parseColor("#FFB340"))
 
             views.setTextViewText(R.id.widget_next_arabic, getArabicName(nextPrayerKey))
             views.setTextColor(R.id.widget_next_arabic, if (isLight) Color.parseColor("#1C1C1E") else Color.WHITE)
+
+            val nextProgressBitmap = generateProgressBarBitmap(
+                schedule.progressPercent,
+                accentColor,
+                isLight
+            )
+            views.setImageViewBitmap(R.id.widget_next_progress, nextProgressBitmap)
 
             // 4. Full-Width Footer: Hijri Date on far-left below counter card, Location on right
             val hijriFormatted = "• ${schedule.hijriDateString}"
@@ -227,9 +232,7 @@ class AzanWidgetProvider : AppWidgetProvider() {
 
             // Header: Next Prayer Countdown Pill on Left
             val nextPrayerCapital = schedule.nextPrayer.replaceFirstChar { it.uppercase() }
-            val hoursRemaining = schedule.timeRemainingMillis / (3600 * 1000L)
-            val minsRemaining = (schedule.timeRemainingMillis % (3600 * 1000L)) / (60 * 1000L)
-            val countdownText = if (hoursRemaining > 0) "in ${hoursRemaining}h ${minsRemaining}m" else "in ${minsRemaining}m"
+            val countdownText = AstronomicalCalculator.formatInRemaining(schedule.timeRemainingMillis)
             views.setTextViewText(R.id.widget_all_header_countdown, "Next: $nextPrayerCapital $countdownText")
             views.setTextColor(R.id.widget_all_header_countdown, if (isLight) Color.parseColor("#9A580A") else Color.parseColor("#FFB340"))
 

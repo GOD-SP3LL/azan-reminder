@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/notif_expanded_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_notification_card_light"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="12dp">
+
+    <!-- Left Scene Graphic Thumbnail -->
+    <ImageView
+        android:id="@+id/notif_scene_image"
+        android:layout_width="100dp"
+        android:layout_height="100dp"
+        android:contentDescription="Prayer Scene"
+        android:scaleType="centerCrop" />
+
+    <!-- Right Prayer Details -->
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <!-- English Name (e.g. ASR or ASR · NOW) -->
+        <TextView
+            android:id="@+id/notif_prayer_english"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="end"
+            android:letterSpacing="0.12"
+            android:text="ASR"
+            android:textColor="#9A5B00"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <!-- Arabic Name -->
+        <TextView
+            android:id="@+id/notif_prayer_arabic"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="end"
+            android:includeFontPadding="false"
+            android:lineSpacingExtra="0dp"
+            android:text="العصر"
+            android:textColor="#1C1C1E"
+            android:textSize="28sp"
+            android:textStyle="bold" />
+
+        <!-- Subtitle: Time & in X min -->
+        <TextView
+            android:id="@+id/notif_prayer_time_info"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:gravity="end"
+            android:text="6:09 PM · in 10 min"
+            android:textColor="#475569"
+            android:textSize="12sp" />
+
+        <!-- 4dp Dynamic Prayer-Colored Progress Bar -->
+        <ImageView
+            android:id="@+id/notif_progress"
+            android:layout_width="match_parent"
+            android:layout_height="4dp"
+            android:layout_marginTop="6dp"
+            android:contentDescription="Prayer progress"
+            android:scaleType="fitXY" />
+
+        <!-- Footer: 6 Safar 1448H · New York, NY -->
+        <TextView
+            android:id="@+id/notif_footer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="end"
+            android:text="6 Safar 1448H · New York, NY"
+            android:textColor="#64748B"
+            android:textSize="10sp" />
+    </LinearLayout>
+</LinearLayout>
