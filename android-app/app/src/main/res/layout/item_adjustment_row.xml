@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="48dp"
+    android:layout_height="42dp"
     android:gravity="center_vertical"
     android:orientation="horizontal"
     android:paddingHorizontal="6dp">
@@ -12,13 +12,13 @@
         android:layout_height="wrap_content"
         android:text="Fajr"
         android:textColor="@color/text_white"
-        android:textSize="14sp"
+        android:textSize="13.5sp"
         android:textStyle="bold" />
 
     <TextView
         android:id="@+id/btn_adj_minus"
-        android:layout_width="36dp"
-        android:layout_height="36dp"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
         android:background="@drawable/bg_pill_button"
         android:clickable="true"
         android:focusable="true"
@@ -32,6 +32,7 @@
         android:id="@+id/tv_adj_offset_val"
         android:layout_width="56dp"
         android:layout_height="wrap_content"
+        android:fontFeatureSettings="tnum"
         android:gravity="center"
         android:text="0 min"
         android:textColor="@color/accent_blue"
@@ -40,8 +41,8 @@
 
     <TextView
         android:id="@+id/btn_adj_plus"
-        android:layout_width="36dp"
-        android:layout_height="36dp"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
         android:background="@drawable/bg_pill_button"
         android:clickable="true"
         android:focusable="true"

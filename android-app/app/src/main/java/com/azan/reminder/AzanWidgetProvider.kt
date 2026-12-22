@@ -1,5 +1,6 @@
 package com.azan.reminder
 
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -7,13 +8,14 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.*
+import android.os.Build
 import android.view.View
 import android.widget.RemoteViews
 import com.azan.reminder.core.AstronomicalCalculator
 import com.azan.reminder.core.PrayerPreferences
 import com.azan.reminder.core.PrayerSchedule
+import com.azan.reminder.core.UpcomingIqamath
 import com.azan.reminder.ui.views.PrayerGaugeBitmapGenerator
-import com.azan.reminder.ui.views.PrayerSceneBitmapGenerator
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -22,16 +24,19 @@ class AzanWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == ACTION_SET_WIDGET_MODE) {
-            val appWidgetId = intent.getIntExtra(EXTRA_WIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-            val mode = intent.getStringExtra(EXTRA_MODE) ?: "now"
-            if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                prefs.edit().putString("widget_mode_$appWidgetId", mode).apply()
+        when (intent.action) {
+            ACTION_SET_WIDGET_MODE -> {
+                val appWidgetId = intent.getIntExtra(EXTRA_WIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+                val mode = intent.getStringExtra(EXTRA_MODE) ?: "now"
+                if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    prefs.edit().putString("widget_mode_$appWidgetId", mode).apply()
 
-                val appWidgetManager = AppWidgetManager.getInstance(context)
-                updateAppWidget(context, appWidgetManager, appWidgetId, isLight = false)
+                    val appWidgetManager = AppWidgetManager.getInstance(context)
+                    updateAppWidget(context, appWidgetManager, appWidgetId, isLight = false)
+                }
             }
+            ACTION_WIDGET_IQAMATH_TICK -> updateAllWidgets(context)
         }
     }
 
@@ -41,11 +46,18 @@ class AzanWidgetProvider : AppWidgetProvider() {
         }
     }
 
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        cancelWidgetTickIfNoWidgets(context)
+    }
+
     companion object {
         const val ACTION_SET_WIDGET_MODE = "com.azan.reminder.ACTION_SET_WIDGET_MODE"
+        const val ACTION_WIDGET_IQAMATH_TICK = "com.azan.reminder.ACTION_WIDGET_IQAMATH_TICK"
         const val EXTRA_WIDGET_ID = "extra_widget_id"
         const val EXTRA_MODE = "extra_mode"
         private const val PREFS_NAME = "azan_widget_prefs"
+        private const val WIDGET_TICK_REQUEST_CODE = 812
 
         private val timeFormat = SimpleDateFormat("h:mm a", Locale.US)
         private val dateFormat = SimpleDateFormat("MMMM d, yyyy", Locale.US)
@@ -59,14 +71,28 @@ class AzanWidgetProvider : AppWidgetProvider() {
             try {
                 val prayerPrefs = PrayerPreferences(context)
                 val city = prayerPrefs.getCityLocation()
+                val now = Date()
+                val adjustments = prayerPrefs.getAllAdjustments()
+                val iqamathMinutes = prayerPrefs.getAllIqamathMinutes()
 
                 val schedule = AstronomicalCalculator.calculate(
                     coordinates = city.coordinates,
-                    date = Date(),
+                    date = now,
                     authority = prayerPrefs.authority,
                     madhab = prayerPrefs.madhab,
-                    adjustmentsMinutes = prayerPrefs.getAllAdjustments(),
+                    adjustmentsMinutes = adjustments,
                     highLatitudeRule = prayerPrefs.highLatitudeRule
+                )
+
+                val upcomingIqamath = AstronomicalCalculator.findUpcomingIqamath(
+                    coordinates = city.coordinates,
+                    now = now,
+                    authority = prayerPrefs.authority,
+                    madhab = prayerPrefs.madhab,
+                    adjustmentsMinutes = adjustments,
+                    highLatitudeRule = prayerPrefs.highLatitudeRule,
+                    iqamathMinutes = iqamathMinutes,
+                    todaySchedule = schedule
                 )
 
                 val widgetPrefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -81,7 +107,7 @@ class AzanWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(R.id.widget_layout_all, if (isAllPrayers) View.VISIBLE else View.GONE)
 
                 // 2. Populate NOW VIEW
-                populateNowView(context, views, schedule, city.name, isLight)
+                populateNowView(context, views, schedule, upcomingIqamath, city.name, isLight)
 
                 // 3. Populate ALL PRAYERS VIEW
                 populateAllPrayersView(views, schedule, city.name, isLight)
@@ -121,6 +147,7 @@ class AzanWidgetProvider : AppWidgetProvider() {
                 views.setOnClickPendingIntent(R.id.widget_prayer_arabic, openAppPending)
 
                 appWidgetManager.updateAppWidget(appWidgetId, views)
+                scheduleWidgetIqamathTick(context, upcomingIqamath, schedule)
             } catch (e: Exception) {
                 e.printStackTrace()
             }
@@ -130,6 +157,7 @@ class AzanWidgetProvider : AppWidgetProvider() {
             context: Context,
             views: RemoteViews,
             schedule: PrayerSchedule,
+            upcomingIqamath: UpcomingIqamath?,
             cityName: String,
             isLight: Boolean
         ) {
@@ -139,14 +167,16 @@ class AzanWidgetProvider : AppWidgetProvider() {
 
             val currDate = getPrayerDate(schedule, schedule.currentPrayer)
             val nextDate = getPrayerDate(schedule, schedule.nextPrayer)
-
-            val timeRemainingStr = AstronomicalCalculator.formatCompactRemaining(schedule.timeRemainingMillis)
             val badgeText = AstronomicalCalculator.formatInRemaining(schedule.timeRemainingMillis)
 
-            // 1. Left Card: Circular Ring Gauge (84dp)
+            // 1. Left Card: Circular Ring Gauge (84dp) counting down to upcoming Iqamath
+            val ringProgress = upcomingIqamath?.progressPercent ?: schedule.progressPercent
+            val timeRemainingStr = AstronomicalCalculator.formatCompactRemaining(
+                upcomingIqamath?.remainingMillis ?: schedule.timeRemainingMillis
+            )
             val ringBitmap = PrayerGaugeBitmapGenerator.generateGaugeRing(
                 context,
-                schedule.progressPercent,
+                ringProgress,
                 accentColor,
                 isLight,
                 84
@@ -155,11 +185,17 @@ class AzanWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_gauge_time, timeRemainingStr)
             views.setTextColor(R.id.widget_gauge_time, if (isLight) Color.parseColor("#1C1C1E") else Color.WHITE)
 
-            val nextCapital = schedule.nextPrayer.replaceFirstChar { it.uppercase() }
-            views.setTextViewText(R.id.widget_gauge_label, "until $nextCapital")
-
-            views.setTextViewText(R.id.widget_left_current_info, "${prayerKey.uppercase(Locale.US)} ${timeFormat.format(currDate)}")
-            views.setTextViewText(R.id.widget_left_next_info, "→ ${nextPrayerKey.uppercase(Locale.US)} ${timeFormat.format(nextDate)}")
+            if (upcomingIqamath != null) {
+                val iqamathUpper = upcomingIqamath.prayerKey.uppercase(Locale.US)
+                views.setTextViewText(R.id.widget_gauge_label, "until Iqamath")
+                views.setTextViewText(R.id.widget_left_current_info, "$iqamathUpper ${timeFormat.format(upcomingIqamath.adhanTime)}")
+                views.setTextViewText(R.id.widget_left_next_info, "→ IQAMATH ${timeFormat.format(upcomingIqamath.iqamathTime)}")
+            } else {
+                val nextCapital = schedule.nextPrayer.replaceFirstChar { it.uppercase() }
+                views.setTextViewText(R.id.widget_gauge_label, "until $nextCapital")
+                views.setTextViewText(R.id.widget_left_current_info, "${prayerKey.uppercase(Locale.US)} ${timeFormat.format(currDate)}")
+                views.setTextViewText(R.id.widget_left_next_info, "→ ${nextPrayerKey.uppercase(Locale.US)} ${timeFormat.format(nextDate)}")
+            }
             views.setTextColor(R.id.widget_left_next_info, if (isLight) Color.parseColor("#1C1C1E") else Color.WHITE)
 
             // 2. Right Section: Hero
@@ -380,6 +416,76 @@ class AzanWidgetProvider : AppWidgetProvider() {
             val lightIds = appWidgetManager.getAppWidgetIds(lightComponent)
             for (id in lightIds) {
                 updateAppWidget(context, appWidgetManager, id, isLight = true)
+            }
+        }
+
+        private fun hasAnyWidgets(context: Context): Boolean {
+            val appWidgetManager = AppWidgetManager.getInstance(context)
+            val darkIds = appWidgetManager.getAppWidgetIds(ComponentName(context, AzanWidgetProvider::class.java))
+            val lightIds = appWidgetManager.getAppWidgetIds(ComponentName(context, AzanWidgetProviderLight::class.java))
+            return darkIds.isNotEmpty() || lightIds.isNotEmpty()
+        }
+
+        private fun scheduleWidgetIqamathTick(
+            context: Context,
+            upcomingIqamath: UpcomingIqamath?,
+            schedule: PrayerSchedule
+        ) {
+            if (!hasAnyWidgets(context)) {
+                cancelWidgetTickIfNoWidgets(context)
+                return
+            }
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val nowMillis = System.currentTimeMillis()
+            val nextTriggerMillis = if (upcomingIqamath != null && upcomingIqamath.isInIqamathWindow) {
+                val rem = upcomingIqamath.remainingMillis
+                if (rem > 60_000L) {
+                    val stepMs = ((rem - 1L) % 60_000L) + 1L
+                    nowMillis + stepMs.coerceAtLeast(1_000L) + 100L
+                } else {
+                    upcomingIqamath.iqamathTime.time + 500L
+                }
+            } else {
+                nowMillis + schedule.timeRemainingMillis.coerceAtLeast(1_000L) + 500L
+            }
+
+            val tickIntent = Intent(context, AzanWidgetProvider::class.java).apply {
+                action = ACTION_WIDGET_IQAMATH_TICK
+            }
+            val pending = PendingIntent.getBroadcast(
+                context,
+                WIDGET_TICK_REQUEST_CODE,
+                tickIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC, nextTriggerMillis, pending)
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC, nextTriggerMillis, pending)
+                } else {
+                    alarmManager.setExact(AlarmManager.RTC, nextTriggerMillis, pending)
+                }
+            } catch (_: SecurityException) {
+                alarmManager.set(AlarmManager.RTC, nextTriggerMillis, pending)
+            }
+        }
+
+        fun cancelWidgetTickIfNoWidgets(context: Context) {
+            if (hasAnyWidgets(context)) return
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val tickIntent = Intent(context, AzanWidgetProvider::class.java).apply {
+                action = ACTION_WIDGET_IQAMATH_TICK
+            }
+            val existing = PendingIntent.getBroadcast(
+                context,
+                WIDGET_TICK_REQUEST_CODE,
+                tickIntent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (existing != null) {
+                alarmManager.cancel(existing)
+                existing.cancel()
             }
         }
     }

@@ -29,6 +29,11 @@ class AzanWidgetProviderLight : AppWidgetProvider() {
         }
     }
 
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        AzanWidgetProvider.cancelWidgetTickIfNoWidgets(context)
+    }
+
     companion object {
         private const val PREFS_NAME = "azan_widget_prefs"
 

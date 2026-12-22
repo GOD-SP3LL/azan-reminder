@@ -14,6 +14,7 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -49,6 +50,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -65,6 +67,7 @@ import com.azan.reminder.core.HighLatitudeRule
 import com.azan.reminder.core.Madhab
 import com.azan.reminder.core.PrayerPreferences
 import com.azan.reminder.core.PrayerSchedule
+import com.azan.reminder.core.UpcomingIqamath
 import com.azan.reminder.databinding.ActivityMainBinding
 import com.azan.reminder.databinding.FragmentCalendarBinding
 import com.azan.reminder.databinding.FragmentCalculationBinding
@@ -836,13 +839,16 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     private fun updatePrayerTimesLive() {
+        val now = Date()
         val city = prefs.getCityLocation()
+        val adjustments = prefs.getAllAdjustments()
+        val iqamathMinutes = prefs.getAllIqamathMinutes()
         val schedule = AstronomicalCalculator.calculate(
             coordinates = city.coordinates,
-            date = Date(),
+            date = now,
             authority = prefs.authority,
             madhab = prefs.madhab,
-            adjustmentsMinutes = prefs.getAllAdjustments(),
+            adjustmentsMinutes = adjustments,
             highLatitudeRule = prefs.highLatitudeRule
         )
 
@@ -853,29 +859,67 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
         lastReportedPrayer = schedule.currentPrayer
 
-        // Update home screen widget store (throttled to minute / prayer / location shifts)
-        updateWidgetPreferences(schedule, city.name)
+        val isNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val accentColor = AzanWidgetProvider.getPrayerAccentColor(schedule.currentPrayer, !isNight)
+
+        val currentPrayerTime = formatPrayerDate(getPrayerDate(schedule, schedule.currentPrayer))
+        val nextPrayerTime = formatPrayerDate(getPrayerDate(schedule, schedule.nextPrayer))
+
+        val upcomingIqamath = AstronomicalCalculator.findUpcomingIqamath(
+            coordinates = city.coordinates,
+            now = now,
+            authority = prefs.authority,
+            madhab = prefs.madhab,
+            adjustmentsMinutes = adjustments,
+            highLatitudeRule = prefs.highLatitudeRule,
+            iqamathMinutes = iqamathMinutes,
+            todaySchedule = schedule
+        )
+
+        // Update home screen widget store (throttled to minute / second / prayer / Iqamath shifts)
+        updateWidgetPreferences(schedule, upcomingIqamath, city.name)
 
         val tb = timesBinding ?: return
 
         tb.tvCityName.text = city.name
         tb.btnHeroBell.alpha = if (prefs.prayerRemindersEnabled) 1.0f else 0.4f
         val sdfDate = SimpleDateFormat("EEE, MMMM d, yyyy", Locale.US)
-        tb.tvDateHijri.text = "${sdfDate.format(Date())} · ${schedule.hijriDateString}"
+        tb.tvDateHijri.text = "${sdfDate.format(now)} · ${schedule.hijriDateString}"
         tb.tvMethodBadge.text = prefs.authority.name
 
-        val isNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        val accentColor = AzanWidgetProvider.getPrayerAccentColor(schedule.currentPrayer, !isNight)
+        // Hero Left Card - Widget-Style Circular Counter counting down to upcoming Iqamath
+        if (upcomingIqamath != null) {
+            val iqamathUpper = upcomingIqamath.prayerKey.uppercase(Locale.US)
+            val adhanTimeStr = formatPrayerDate(upcomingIqamath.adhanTime)
+            val iqamathTimeStr = formatPrayerDate(upcomingIqamath.iqamathTime)
 
-        // Hero Card - Current Prayer Focus (Matches Widget Design)
-        tb.heroSkyView.currentPrayer = schedule.currentPrayer
+            tb.heroGaugeRing.setRingState(upcomingIqamath.progressPercent, accentColor, !isNight)
+            tb.tvHeroGaugeTime.text = AstronomicalCalculator.formatCompactRemaining(upcomingIqamath.remainingMillis)
+            tb.tvHeroGaugeLabel.text = "until Iqamath"
+            tb.tvHeroGaugeCurrent.text = "$iqamathUpper $adhanTimeStr"
+            tb.tvHeroGaugeNext.text = "→ IQAMATH $iqamathTimeStr"
+            tb.layoutHeroCounterCard.setOnClickListener {
+                IosHaptics.selectionTick(this)
+                val title = upcomingIqamath.prayerKey.replaceFirstChar { it.uppercase(Locale.US) }
+                showIqamathPickerDialog(upcomingIqamath.prayerKey, title)
+            }
+        } else {
+            val nextCapital = schedule.nextPrayer.replaceFirstChar { it.uppercase(Locale.US) }
+            tb.heroGaugeRing.setRingState(schedule.progressPercent, accentColor, !isNight)
+            tb.tvHeroGaugeTime.text = AstronomicalCalculator.formatCompactRemaining(schedule.timeRemainingMillis)
+            tb.tvHeroGaugeLabel.text = "until $nextCapital"
+            tb.tvHeroGaugeCurrent.text = "${schedule.currentPrayer.uppercase(Locale.US)} $currentPrayerTime"
+            tb.tvHeroGaugeNext.text = "→ ${schedule.nextPrayer.uppercase(Locale.US)} $nextPrayerTime"
+            tb.layoutHeroCounterCard.setOnClickListener(null)
+        }
+
+        // Hero Card - Current Prayer Focus
         tb.tvHeroEnglish.text = schedule.currentPrayer.uppercase(Locale.US)
         tb.tvHeroEnglish.setTextColor(accentColor)
         tb.tvHeroArabic.text = getArabicName(schedule.currentPrayer)
 
         // Next Prayer Info & Countdown: e.g. "العصر 6:09 PM in 5h 6m"
         tb.tvHeroNextArabic.text = getArabicName(schedule.nextPrayer)
-        val nextPrayerTime = formatPrayerDate(getPrayerDate(schedule, schedule.nextPrayer))
         tb.tvHeroTime.text = nextPrayerTime
 
         val countdownText = AstronomicalCalculator.formatInRemaining(schedule.timeRemainingMillis)
@@ -886,10 +930,44 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         tb.progressHero.setProgressCompat(schedule.progressPercent, true)
 
         // Target start time of current prayer
-        val currentPrayerTime = formatPrayerDate(getPrayerDate(schedule, schedule.currentPrayer))
         tb.tvHeroSince.text = "Since $currentPrayerTime"
 
-        // Prayer Timetable
+        // Hero Bottom Strip - Upcoming Iqamath themed with the prayer's accent color
+        if (upcomingIqamath != null) {
+            tb.dividerHeroIqamath.visibility = View.VISIBLE
+            tb.layoutHeroIqamath.visibility = View.VISIBLE
+
+            val r = Color.red(accentColor)
+            val g = Color.green(accentColor)
+            val b = Color.blue(accentColor)
+            tb.layoutHeroIqamath.setBackgroundColor(Color.argb(if (isNight) 28 else 18, r, g, b))
+            tb.dividerHeroIqamath.setBackgroundColor(Color.argb(if (isNight) 40 else 30, r, g, b))
+
+            tb.tvHeroIqamathLabel.text = "IQAMATH · ${upcomingIqamath.prayerKey.uppercase(Locale.US)}"
+            tb.tvHeroIqamathLabel.setTextColor(accentColor)
+            tb.tvHeroIqamathTime.text = formatPrayerDate(upcomingIqamath.iqamathTime)
+
+            val badgeBg = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 999f * resources.displayMetrics.density
+                setColor(accentColor)
+            }
+            tb.tvHeroIqamathCountdown.background = badgeBg
+            tb.tvHeroIqamathCountdown.setTextColor(contrastTextFor(accentColor))
+            tb.tvHeroIqamathCountdown.text = AstronomicalCalculator.formatInRemaining(upcomingIqamath.remainingMillis)
+            tb.tvHeroIqamathOffset.text = "${upcomingIqamath.offsetMinutes} min after adhan"
+
+            tb.layoutHeroIqamath.setOnClickListener {
+                IosHaptics.selectionTick(this)
+                val title = upcomingIqamath.prayerKey.replaceFirstChar { it.uppercase(Locale.US) }
+                showIqamathPickerDialog(upcomingIqamath.prayerKey, title)
+            }
+        } else {
+            tb.dividerHeroIqamath.visibility = View.GONE
+            tb.layoutHeroIqamath.visibility = View.GONE
+        }
+
+        // Prayer Timetable (Adhan + synchronized active-accent Iqamath subtitle)
         tb.tvTimeFajr.text = formatPrayerDate(schedule.fajr)
         tb.tvTimeSunrise.text = formatPrayerDate(schedule.sunrise)
         tb.tvTimeDhuhr.text = formatPrayerDate(schedule.dhuhr)
@@ -897,11 +975,40 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         tb.tvTimeMaghrib.text = formatPrayerDate(schedule.maghrib)
         tb.tvTimeIsha.text = formatPrayerDate(schedule.isha)
 
+        bindRowIqamath(tb.tvIqamathFajr, schedule.fajr, iqamathMinutes["fajr"] ?: 0, accentColor)
+        bindRowIqamath(tb.tvIqamathDhuhr, schedule.dhuhr, iqamathMinutes["dhuhr"] ?: 0, accentColor)
+        bindRowIqamath(tb.tvIqamathAsr, schedule.asr, iqamathMinutes["asr"] ?: 0, accentColor)
+        bindRowIqamath(tb.tvIqamathMaghrib, schedule.maghrib, iqamathMinutes["maghrib"] ?: 0, accentColor)
+        bindRowIqamath(tb.tvIqamathIsha, schedule.isha, iqamathMinutes["isha"] ?: 0, accentColor)
+
         // Highlight the currently active prayer period matching user's current local time
         highlightActiveRow(tb, schedule.currentPrayer, accentColor)
 
         // Qibla Card
         tb.tvQiblaBearing.text = schedule.qiblaCardinal
+    }
+
+    private fun bindRowIqamath(
+        tv: TextView,
+        adhanDate: Date,
+        offsetMinutes: Int,
+        activeAccentColor: Int
+    ) {
+        if (offsetMinutes <= 0) {
+            tv.visibility = View.GONE
+            return
+        }
+        tv.visibility = View.VISIBLE
+        val iqamathDate = Date(adhanDate.time + offsetMinutes * 60_000L)
+        tv.text = "Iqamath ${formatPrayerDate(iqamathDate)}"
+        tv.setTextColor(activeAccentColor)
+    }
+
+    private fun contrastTextFor(bgColor: Int): Int {
+        val darkInk = Color.parseColor("#0A0A0B")
+        val darkContrast = ColorUtils.calculateContrast(darkInk, bgColor)
+        val lightContrast = ColorUtils.calculateContrast(Color.WHITE, bgColor)
+        return if (darkContrast >= lightContrast) darkInk else Color.WHITE
     }
 
     private fun highlightActiveRow(tb: FragmentTimesBinding, current: String, accentColor: Int) {
@@ -1730,9 +1837,25 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         sb.tvSettingsMethodVal.text = prefs.authority.name
         sb.tvSettingsAsrVal.text = if (prefs.madhab == Madhab.HANAFI) "Hanafi" else "Standard"
 
+        val isNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val city = prefs.getCityLocation()
+        val currentPrayerKey = AstronomicalCalculator.calculate(
+            coordinates = city.coordinates,
+            date = Date(),
+            authority = prefs.authority,
+            madhab = prefs.madhab,
+            adjustmentsMinutes = prefs.getAllAdjustments(),
+            highLatitudeRule = prefs.highLatitudeRule
+        ).currentPrayer
+        val activeAccent = AzanWidgetProvider.getPrayerAccentColor(currentPrayerKey, !isNight)
+
         val adjustments = prefs.getAllAdjustments()
         val totalOffset = adjustments.values.sum()
-        sb.tvSettingsAdjustmentsVal.text = if (totalOffset == 0) "0 min" else "${if (totalOffset > 0) "+" else ""}$totalOffset min"
+        val adjSummary = if (totalOffset == 0) "0m" else "${if (totalOffset > 0) "+" else ""}${totalOffset}m"
+        val enabledIqamathCount = PrayerPreferences.IQAMATH_PRAYER_KEYS.count { prefs.getIqamathMinutes(it) > 0 }
+        val iqSummary = if (enabledIqamathCount == 0) "Iqamath Off" else "Iqamath"
+        sb.tvSettingsAdjustmentsVal.text = "$adjSummary · $iqSummary"
+        sb.tvSettingsAdjustmentsVal.setTextColor(activeAccent)
 
         sb.tvSettingsLocationVal.text = prefs.cityName.split(",")[0]
 
@@ -1788,6 +1911,130 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
         sb.rowSettingsGithub.setOnClickListener { openGithubAction() }
         IosAnimationHelper.attachSpringPress(sb.rowSettingsGithub, targetScale = 0.98f) { openGithubAction() }
+    }
+
+    private fun showIqamathPickerDialog(prayerKey: String, displayName: String) {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val dialogView = layoutInflater.inflate(R.layout.dialog_iqamath, null)
+        dialog.setContentView(dialogView)
+
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(
+                (resources.displayMetrics.widthPixels * 0.90).toInt(),
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val isNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val city = prefs.getCityLocation()
+        val schedule = AstronomicalCalculator.calculate(
+            coordinates = city.coordinates,
+            date = Date(),
+            authority = prefs.authority,
+            madhab = prefs.madhab,
+            adjustmentsMinutes = prefs.getAllAdjustments(),
+            highLatitudeRule = prefs.highLatitudeRule
+        )
+        val activeAccent = AzanWidgetProvider.getPrayerAccentColor(schedule.currentPrayer, !isNight)
+        val adhanDate = getPrayerDate(schedule, prayerKey)
+        val defaultMinutes = prefs.getDefaultIqamathMinutes(prayerKey)
+        var selectedMinutes = prefs.getIqamathMinutes(prayerKey)
+
+        val tvKicker = dialogView.findViewById<TextView>(R.id.tv_iqamath_dialog_kicker)
+        val tvTitle = dialogView.findViewById<TextView>(R.id.tv_iqamath_dialog_title)
+        val tvPreview = dialogView.findViewById<TextView>(R.id.tv_iqamath_dialog_preview)
+        val tvValue = dialogView.findViewById<TextView>(R.id.tv_iqamath_dialog_value)
+        val btnReset = dialogView.findViewById<TextView>(R.id.btn_iqamath_reset)
+        val btnMinus = dialogView.findViewById<View>(R.id.btn_iqamath_minus)
+        val btnPlus = dialogView.findViewById<View>(R.id.btn_iqamath_plus)
+        val btnDone = dialogView.findViewById<TextView>(R.id.btn_iqamath_done)
+
+        val chips = listOf(
+            5 to dialogView.findViewById<TextView>(R.id.chip_iqamath_5),
+            10 to dialogView.findViewById<TextView>(R.id.chip_iqamath_10),
+            15 to dialogView.findViewById<TextView>(R.id.chip_iqamath_15),
+            20 to dialogView.findViewById<TextView>(R.id.chip_iqamath_20),
+            30 to dialogView.findViewById<TextView>(R.id.chip_iqamath_30)
+        )
+
+        tvKicker.setTextColor(activeAccent)
+        tvTitle.text = "$displayName Iqamath"
+        btnReset.text = "Default (${defaultMinutes}m)"
+        btnReset.setTextColor(activeAccent)
+        btnDone.backgroundTintList = ColorStateList.valueOf(activeAccent)
+        btnDone.setTextColor(contrastTextFor(activeAccent))
+
+        val neutralChipColor = ContextCompat.getColor(this, R.color.pill_active)
+        val neutralTextColor = ContextCompat.getColor(this, R.color.text_white)
+        val activeTintList = ColorStateList.valueOf(activeAccent)
+        val neutralTintList = ColorStateList.valueOf(neutralChipColor)
+        val activeChipText = contrastTextFor(activeAccent)
+        var lastPresetDrawn = Int.MIN_VALUE
+
+        fun renderSelection() {
+            tvValue.text = if (selectedMinutes <= 0) "Off (Adhan only)" else "$selectedMinutes min after adhan"
+            tvPreview.text = if (selectedMinutes <= 0) {
+                "Adhan ${formatPrayerDate(adhanDate)} · Iqamath hidden"
+            } else {
+                val iqDate = Date(adhanDate.time + selectedMinutes * 60_000L)
+                "Adhan ${formatPrayerDate(adhanDate)} → Iqamath ${formatPrayerDate(iqDate)}"
+            }
+            if (lastPresetDrawn != selectedMinutes) {
+                lastPresetDrawn = selectedMinutes
+                for ((preset, chipView) in chips) {
+                    val isSelected = selectedMinutes == preset
+                    chipView.backgroundTintList = if (isSelected) activeTintList else neutralTintList
+                    chipView.setTextColor(if (isSelected) activeChipText else neutralTextColor)
+                }
+            }
+        }
+
+        renderSelection()
+
+        attachAdjustmentStepper(btnMinus) {
+            if (selectedMinutes > 0) {
+                selectedMinutes--
+                renderSelection()
+                true
+            } else {
+                false
+            }
+        }
+
+        attachAdjustmentStepper(btnPlus) {
+            if (selectedMinutes < 60) {
+                selectedMinutes++
+                renderSelection()
+                true
+            } else {
+                false
+            }
+        }
+
+        for ((preset, chipView) in chips) {
+            chipView.setOnClickListener {
+                IosHaptics.selectionTick(this)
+                selectedMinutes = preset
+                renderSelection()
+            }
+        }
+
+        btnReset.setOnClickListener {
+            IosHaptics.mediumImpact(this)
+            selectedMinutes = defaultMinutes
+            renderSelection()
+        }
+
+        btnDone.setOnClickListener {
+            IosHaptics.successFeedback(this)
+            prefs.setIqamathMinutes(prayerKey, selectedMinutes)
+            dialog.dismiss()
+            refreshAllPages()
+        }
+
+        dialog.show()
     }
 
     private fun setupThemeToggle(sb: FragmentSettingsBinding) {
@@ -1864,7 +2111,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     // ==========================================
-    // 5. ADJUSTMENTS DIALOG (-60 to +60 min)
+    // 5. UNIFIED PRAYER & IQAMATH ADJUSTMENTS DIALOG
     // ==========================================
     private fun showAdjustmentsDialog() {
         val dialog = Dialog(this)
@@ -1880,6 +2127,18 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             )
         }
 
+        val isNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val city = prefs.getCityLocation()
+        val currentPrayerKey = AstronomicalCalculator.calculate(
+            coordinates = city.coordinates,
+            date = Date(),
+            authority = prefs.authority,
+            madhab = prefs.madhab,
+            adjustmentsMinutes = prefs.getAllAdjustments(),
+            highLatitudeRule = prefs.highLatitudeRule
+        ).currentPrayer
+        val activeAccent = AzanWidgetProvider.getPrayerAccentColor(currentPrayerKey, !isNight)
+
         val prayerKeys = listOf("fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha")
         val prayerDisplayNames = listOf("Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha")
         val includes = listOf(
@@ -1891,7 +2150,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             dialogView.findViewById<View>(R.id.adj_isha)
         )
 
-        val city = prefs.getCityLocation()
+        val iqamathKeys = listOf("fajr", "dhuhr", "asr", "maghrib", "isha")
+        val iqamathDisplayNames = listOf("Fajr", "Dhuhr", "Asr", "Maghrib", "Isha")
+        val iqamathAdhanIndices = listOf(0, 2, 3, 4, 5)
+        val iqamathIncludes = listOf(
+            dialogView.findViewById<View>(R.id.iq_adj_fajr),
+            dialogView.findViewById<View>(R.id.iq_adj_dhuhr),
+            dialogView.findViewById<View>(R.id.iq_adj_asr),
+            dialogView.findViewById<View>(R.id.iq_adj_maghrib),
+            dialogView.findViewById<View>(R.id.iq_adj_isha)
+        )
+
         val baseSchedule = AstronomicalCalculator.calculate(
             coordinates = city.coordinates,
             date = Date(),
@@ -1901,17 +2170,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             highLatitudeRule = prefs.highLatitudeRule
         )
 
-        fun updateRow(index: Int, offset: Int) {
-            val inc = includes[index]
-            val name = prayerDisplayNames[index]
-            val tvName = inc.findViewById<TextView>(R.id.tv_adj_prayer_name)
-            val tvOffset = inc.findViewById<TextView>(R.id.tv_adj_offset_val)
-            val tvTime = inc.findViewById<TextView>(R.id.tv_adj_preview_time)
-
-            tvName.text = name
-            tvOffset.text = if (offset == 0) "0 min" else "${if (offset > 0) "+" else ""}$offset min"
-
-            val baseTime = when (index) {
+        fun getBaseAdhanDate(index: Int): Date {
+            return when (index) {
                 0 -> baseSchedule.fajr
                 1 -> baseSchedule.sunrise
                 2 -> baseSchedule.dhuhr
@@ -1919,11 +2179,50 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 4 -> baseSchedule.maghrib
                 else -> baseSchedule.isha
             }
-            val adjusted = Date(baseTime.time + offset * 60 * 1000L)
-            tvTime.text = timeFormat.format(adjusted)
         }
 
         val offsets = IntArray(prayerKeys.size) { prefs.getAdjustment(prayerKeys[it]) }
+        val iqamathDelays = IntArray(iqamathKeys.size) { prefs.getIqamathMinutes(iqamathKeys[it]) }
+
+        fun updateIqamathRow(iqIndex: Int) {
+            val inc = iqamathIncludes[iqIndex]
+            val adhanIdx = iqamathAdhanIndices[iqIndex]
+            val delayMin = iqamathDelays[iqIndex]
+            val tvName = inc.findViewById<TextView>(R.id.tv_adj_prayer_name)
+            val tvOffset = inc.findViewById<TextView>(R.id.tv_adj_offset_val)
+            val tvTime = inc.findViewById<TextView>(R.id.tv_adj_preview_time)
+
+            tvName.text = iqamathDisplayNames[iqIndex]
+            tvOffset.text = if (delayMin <= 0) "Off" else "$delayMin min"
+            tvOffset.setTextColor(activeAccent)
+
+            if (delayMin <= 0) {
+                tvTime.text = "Hidden"
+            } else {
+                val effectiveAdhanMillis = getBaseAdhanDate(adhanIdx).time + offsets[adhanIdx] * 60_000L
+                val iqamathMillis = effectiveAdhanMillis + delayMin * 60_000L
+                tvTime.text = timeFormat.format(Date(iqamathMillis))
+            }
+        }
+
+        fun updateRow(index: Int, offset: Int) {
+            val inc = includes[index]
+            val tvName = inc.findViewById<TextView>(R.id.tv_adj_prayer_name)
+            val tvOffset = inc.findViewById<TextView>(R.id.tv_adj_offset_val)
+            val tvTime = inc.findViewById<TextView>(R.id.tv_adj_preview_time)
+
+            tvName.text = prayerDisplayNames[index]
+            tvOffset.text = if (offset == 0) "0 min" else "${if (offset > 0) "+" else ""}$offset min"
+            tvOffset.setTextColor(activeAccent)
+
+            val adjusted = Date(getBaseAdhanDate(index).time + offset * 60_000L)
+            tvTime.text = timeFormat.format(adjusted)
+
+            val matchingIqIdx = iqamathAdhanIndices.indexOf(index)
+            if (matchingIqIdx >= 0) {
+                updateIqamathRow(matchingIqIdx)
+            }
+        }
 
         for (i in prayerKeys.indices) {
             val key = prayerKeys[i]
@@ -1956,8 +2255,51 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             }
         }
 
-        val btnResetAll = dialogView.findViewById<View>(R.id.btn_adj_reset_all)
-        IosAnimationHelper.attachSpringPress(btnResetAll, targetScale = 0.92f) {
+        for (i in iqamathKeys.indices) {
+            val key = iqamathKeys[i]
+            updateIqamathRow(i)
+
+            val inc = iqamathIncludes[i]
+            val btnMinus = inc.findViewById<View>(R.id.btn_adj_minus)
+            val btnPlus = inc.findViewById<View>(R.id.btn_adj_plus)
+
+            attachAdjustmentStepper(btnMinus) {
+                if (iqamathDelays[i] > 0) {
+                    iqamathDelays[i]--
+                    prefs.setIqamathMinutes(key, iqamathDelays[i])
+                    updateIqamathRow(i)
+                    true
+                } else {
+                    false
+                }
+            }
+
+            attachAdjustmentStepper(btnPlus) {
+                if (iqamathDelays[i] < 60) {
+                    iqamathDelays[i]++
+                    prefs.setIqamathMinutes(key, iqamathDelays[i])
+                    updateIqamathRow(i)
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+
+        val tvAdhanHeader = dialogView.findViewById<TextView>(R.id.tv_adj_adhan_header)
+        val tvIqamathHeader = dialogView.findViewById<TextView>(R.id.tv_adj_iqamath_header)
+        val btnResetAll = dialogView.findViewById<TextView>(R.id.btn_adj_reset_all)
+        val btnResetIqamath = dialogView.findViewById<TextView>(R.id.btn_iqamath_reset_all)
+        val btnDone = dialogView.findViewById<TextView>(R.id.btn_adj_done)
+
+        tvAdhanHeader.setTextColor(activeAccent)
+        tvIqamathHeader.setTextColor(activeAccent)
+        btnResetAll.setTextColor(activeAccent)
+        btnResetIqamath.setTextColor(activeAccent)
+        btnDone.backgroundTintList = ColorStateList.valueOf(activeAccent)
+        btnDone.setTextColor(contrastTextFor(activeAccent))
+
+        btnResetAll.setOnClickListener {
             IosHaptics.mediumImpact(this)
             prefs.resetAllAdjustments()
             for (i in prayerKeys.indices) {
@@ -1966,8 +2308,16 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             }
         }
 
-        val btnDone = dialogView.findViewById<View>(R.id.btn_adj_done)
-        IosAnimationHelper.attachSpringPress(btnDone, targetScale = 0.96f) {
+        btnResetIqamath.setOnClickListener {
+            IosHaptics.mediumImpact(this)
+            prefs.resetAllIqamathMinutes()
+            for (i in iqamathKeys.indices) {
+                iqamathDelays[i] = prefs.getIqamathMinutes(iqamathKeys[i])
+                updateIqamathRow(i)
+            }
+        }
+
+        btnDone.setOnClickListener {
             IosHaptics.successFeedback(this)
             dialog.dismiss()
             refreshAllPages()
@@ -1983,13 +2333,22 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private fun attachAdjustmentStepper(button: View, onStep: () -> Boolean) {
         val repeatHandler = Handler(Looper.getMainLooper())
         var isHeld = false
+        var lastHapticTimeMs = 0L
+
+        fun triggerHapticThrottled(ctx: Context) {
+            val nowMs = SystemClock.uptimeMillis()
+            if (nowMs - lastHapticTimeMs >= 35L) {
+                lastHapticTimeMs = nowMs
+                IosHaptics.selectionTick(ctx)
+            }
+        }
 
         val repeatRunnable = object : Runnable {
             override fun run() {
                 if (!isHeld || !button.isAttachedToWindow) return
                 if (onStep()) {
-                    IosHaptics.selectionTick(button.context)
-                    repeatHandler.postDelayed(this, 70L)
+                    triggerHapticThrottled(button.context)
+                    repeatHandler.postDelayed(this, 50L)
                 } else {
                     isHeld = false
                 }
@@ -2003,15 +2362,15 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                     v.parent?.requestDisallowInterceptTouchEvent(true)
                     v.animate().cancel()
                     v.animate()
-                        .scaleX(0.88f)
-                        .scaleY(0.88f)
-                        .alpha(0.82f)
-                        .setDuration(60L)
+                        .scaleX(0.90f)
+                        .scaleY(0.90f)
+                        .alpha(0.84f)
+                        .setDuration(40L)
                         .start()
                     if (onStep()) {
-                        IosHaptics.selectionTick(v.context)
+                        triggerHapticThrottled(v.context)
                         repeatHandler.removeCallbacks(repeatRunnable)
-                        repeatHandler.postDelayed(repeatRunnable, 380L)
+                        repeatHandler.postDelayed(repeatRunnable, 280L)
                     }
                     true
                 }
@@ -2023,7 +2382,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                         .scaleX(1.0f)
                         .scaleY(1.0f)
                         .alpha(1.0f)
-                        .setDuration(110L)
+                        .setDuration(75L)
                         .start()
                     if (event.actionMasked == MotionEvent.ACTION_UP) {
                         v.performClick()
@@ -2416,14 +2775,24 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var lastWidgetMinute: Int = -1
     private var lastWidgetSecond: Int = -1
     private var lastWidgetCity: String? = null
+    private var lastWidgetIqamathSig: String? = null
 
-    private fun updateWidgetPreferences(schedule: PrayerSchedule, cityName: String, force: Boolean = false) {
+    private fun updateWidgetPreferences(
+        schedule: PrayerSchedule,
+        upcomingIqamath: UpcomingIqamath?,
+        cityName: String,
+        force: Boolean = false
+    ) {
         val cal = Calendar.getInstance()
         val currentMinute = cal.get(Calendar.MINUTE)
-        val currentSecond = if (schedule.timeRemainingMillis <= 60_000L) cal.get(Calendar.SECOND) else -1
+        val isSubMinute = schedule.timeRemainingMillis <= 60_000L ||
+            (upcomingIqamath != null && upcomingIqamath.remainingMillis <= 60_000L)
+        val currentSecond = if (isSubMinute) cal.get(Calendar.SECOND) else -1
+        val iqamathSig = "${upcomingIqamath?.prayerKey}_${upcomingIqamath?.iqamathTime?.time}_${upcomingIqamath?.offsetMinutes}"
         if (!force &&
             cityName == lastWidgetCity &&
             schedule.currentPrayer == lastWidgetPrayer &&
+            iqamathSig == lastWidgetIqamathSig &&
             currentMinute == lastWidgetMinute &&
             currentSecond == lastWidgetSecond
         ) {
@@ -2432,6 +2801,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
         lastWidgetCity = cityName
         lastWidgetPrayer = schedule.currentPrayer
+        lastWidgetIqamathSig = iqamathSig
         lastWidgetMinute = currentMinute
         lastWidgetSecond = currentSecond
 

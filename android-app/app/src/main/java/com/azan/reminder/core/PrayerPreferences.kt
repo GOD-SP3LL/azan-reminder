@@ -119,6 +119,44 @@ class PrayerPreferences(context: Context) {
         editor.apply()
     }
 
+    fun getDefaultIqamathMinutes(prayerKey: String): Int {
+        return DEFAULT_IQAMATH_MINUTES[prayerKey.lowercase()] ?: 15
+    }
+
+    fun getIqamathMinutes(prayerKey: String): Int {
+        val key = prayerKey.lowercase()
+        val def = getDefaultIqamathMinutes(key)
+        return prefs.getInt("iqamath_$key", def).coerceIn(0, 60)
+    }
+
+    fun setIqamathMinutes(prayerKey: String, minutes: Int) {
+        val key = prayerKey.lowercase()
+        prefs.edit().putInt("iqamath_$key", minutes.coerceIn(0, 60)).apply()
+    }
+
+    fun getAllIqamathMinutes(): Map<String, Int> {
+        return IQAMATH_PRAYER_KEYS.associateWith { getIqamathMinutes(it) }
+    }
+
+    fun resetAllIqamathMinutes() {
+        val editor = prefs.edit()
+        for (k in IQAMATH_PRAYER_KEYS) {
+            editor.putInt("iqamath_$k", getDefaultIqamathMinutes(k))
+        }
+        editor.apply()
+    }
+
+    companion object {
+        val IQAMATH_PRAYER_KEYS = listOf("fajr", "dhuhr", "asr", "maghrib", "isha")
+        val DEFAULT_IQAMATH_MINUTES = mapOf(
+            "fajr" to 20,
+            "dhuhr" to 15,
+            "asr" to 15,
+            "maghrib" to 10,
+            "isha" to 15
+        )
+    }
+
     fun getCityLocation(): CityLocation {
         val lat = customLatitude
         val lng = customLongitude

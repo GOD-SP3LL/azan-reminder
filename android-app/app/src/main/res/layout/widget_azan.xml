@@ -58,7 +58,7 @@
                             android:layout_height="wrap_content"
                             android:includeFontPadding="false"
                             android:maxLines="1"
-                            android:text="20m"
+                            android:text="10m"
                             android:textColor="#FFFFFF"
                             android:textSize="14.5sp"
                             android:textStyle="bold" />
@@ -71,7 +71,7 @@
                             android:ellipsize="end"
                             android:includeFontPadding="false"
                             android:maxLines="1"
-                            android:text="until Dhuhr"
+                            android:text="until Iqamath"
                             android:textColor="#8E8E93"
                             android:textSize="8sp" />
                     </LinearLayout>
@@ -93,7 +93,7 @@
                         android:includeFontPadding="false"
                         android:letterSpacing="0.04"
                         android:maxLines="1"
-                        android:text="SUNRISE 6:17 AM"
+                        android:text="MAGHRIB 6:08 PM"
                         android:textColor="#8E8E93"
                         android:textSize="8sp" />
 
@@ -105,9 +105,9 @@
                         android:ellipsize="end"
                         android:includeFontPadding="false"
                         android:maxLines="1"
-                        android:text="→ DHUHR 12:05 PM"
+                        android:text="→ IQAMATH 6:18 PM"
                         android:textColor="#FFFFFF"
-                        android:textSize="8.5sp"
+                        android:textSize="8sp"
                         android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>
