@@ -1913,7 +1913,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         IosAnimationHelper.attachSpringPress(sb.rowSettingsGithub, targetScale = 0.98f) { openGithubAction() }
     }
 
-    private fun showIqamathPickerDialog(prayerKey: String, displayName: String) {
+    private fun showIqamathPickerDialog(
+        prayerKey: String,
+        displayName: String,
+        onSaved: () -> Unit = {}
+    ) {
         val dialog = Dialog(this)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val dialogView = layoutInflater.inflate(R.layout.dialog_iqamath, null)
@@ -2031,6 +2035,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             IosHaptics.successFeedback(this)
             prefs.setIqamathMinutes(prayerKey, selectedMinutes)
             dialog.dismiss()
+            onSaved()
             refreshAllPages()
         }
 
@@ -2152,7 +2157,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
         val iqamathKeys = listOf("fajr", "dhuhr", "asr", "maghrib", "isha")
         val iqamathDisplayNames = listOf("Fajr", "Dhuhr", "Asr", "Maghrib", "Isha")
-        val iqamathAdhanIndices = listOf(0, 2, 3, 4, 5)
         val iqamathIncludes = listOf(
             dialogView.findViewById<View>(R.id.iq_adj_fajr),
             dialogView.findViewById<View>(R.id.iq_adj_dhuhr),
@@ -2182,27 +2186,16 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
 
         val offsets = IntArray(prayerKeys.size) { prefs.getAdjustment(prayerKeys[it]) }
-        val iqamathDelays = IntArray(iqamathKeys.size) { prefs.getIqamathMinutes(iqamathKeys[it]) }
 
         fun updateIqamathRow(iqIndex: Int) {
             val inc = iqamathIncludes[iqIndex]
-            val adhanIdx = iqamathAdhanIndices[iqIndex]
-            val delayMin = iqamathDelays[iqIndex]
-            val tvName = inc.findViewById<TextView>(R.id.tv_adj_prayer_name)
-            val tvOffset = inc.findViewById<TextView>(R.id.tv_adj_offset_val)
-            val tvTime = inc.findViewById<TextView>(R.id.tv_adj_preview_time)
+            val delayMin = prefs.getIqamathMinutes(iqamathKeys[iqIndex])
+            val tvName = inc.findViewById<TextView>(R.id.tv_iq_row_name)
+            val tvVal = inc.findViewById<TextView>(R.id.tv_iq_row_val)
 
             tvName.text = iqamathDisplayNames[iqIndex]
-            tvOffset.text = if (delayMin <= 0) "Off" else "$delayMin min"
-            tvOffset.setTextColor(activeAccent)
-
-            if (delayMin <= 0) {
-                tvTime.text = "Hidden"
-            } else {
-                val effectiveAdhanMillis = getBaseAdhanDate(adhanIdx).time + offsets[adhanIdx] * 60_000L
-                val iqamathMillis = effectiveAdhanMillis + delayMin * 60_000L
-                tvTime.text = timeFormat.format(Date(iqamathMillis))
-            }
+            tvVal.text = if (delayMin <= 0) "Off" else "$delayMin min"
+            tvVal.setTextColor(activeAccent)
         }
 
         fun updateRow(index: Int, offset: Int) {
@@ -2217,11 +2210,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
             val adjusted = Date(getBaseAdhanDate(index).time + offset * 60_000L)
             tvTime.text = timeFormat.format(adjusted)
-
-            val matchingIqIdx = iqamathAdhanIndices.indexOf(index)
-            if (matchingIqIdx >= 0) {
-                updateIqamathRow(matchingIqIdx)
-            }
         }
 
         for (i in prayerKeys.indices) {
@@ -2257,31 +2245,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
         for (i in iqamathKeys.indices) {
             val key = iqamathKeys[i]
+            val displayName = iqamathDisplayNames[i]
             updateIqamathRow(i)
 
-            val inc = iqamathIncludes[i]
-            val btnMinus = inc.findViewById<View>(R.id.btn_adj_minus)
-            val btnPlus = inc.findViewById<View>(R.id.btn_adj_plus)
-
-            attachAdjustmentStepper(btnMinus) {
-                if (iqamathDelays[i] > 0) {
-                    iqamathDelays[i]--
-                    prefs.setIqamathMinutes(key, iqamathDelays[i])
+            iqamathIncludes[i].setOnClickListener {
+                IosHaptics.selectionTick(this)
+                showIqamathPickerDialog(key, displayName) {
                     updateIqamathRow(i)
-                    true
-                } else {
-                    false
-                }
-            }
-
-            attachAdjustmentStepper(btnPlus) {
-                if (iqamathDelays[i] < 60) {
-                    iqamathDelays[i]++
-                    prefs.setIqamathMinutes(key, iqamathDelays[i])
-                    updateIqamathRow(i)
-                    true
-                } else {
-                    false
                 }
             }
         }
@@ -2312,7 +2282,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             IosHaptics.mediumImpact(this)
             prefs.resetAllIqamathMinutes()
             for (i in iqamathKeys.indices) {
-                iqamathDelays[i] = prefs.getIqamathMinutes(iqamathKeys[i])
                 updateIqamathRow(i)
             }
         }

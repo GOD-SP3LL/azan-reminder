@@ -2,6 +2,12 @@
 
 All notable changes to **Azan Reminder** are documented in this file.
 
+## [v2.0.1] - 2026-12-23
+
+### Changed
+- **Restored Classic Iqamath Rows in Unified Adjustments Modal:** Updated the `IQAMATH · MINUTES AFTER ADHAN` section inside `Prayer & Iqamath Adjustments` (`dialog_adjustments.xml` / `item_iqamath_row.xml`) back to the clean clickable row list (`Fajr 20 min >` .. `Isha 15 min >`), opening `showIqamathPickerDialog` on tap and syncing the parent row immediately on save.
+- **Version:** Bumped to `v2.0.1` (`versionCode 36`).
+
 ## [v2.0.0] - 2026-12-23
 
 ### Added
