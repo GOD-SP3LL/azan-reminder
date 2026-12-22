@@ -64,6 +64,16 @@ data class PrayerSchedule(
     val hijriDateString: String
 )
 
+data class UpcomingIqamath(
+    val prayerKey: String,
+    val adhanTime: Date,
+    val iqamathTime: Date,
+    val offsetMinutes: Int,
+    val remainingMillis: Long,
+    val progressPercent: Int,
+    val isInIqamathWindow: Boolean
+)
+
 object AstronomicalCalculator {
 
     const val PRE_PRAYER_REMINDER_MINUTES = 5
@@ -96,6 +106,126 @@ object AstronomicalCalculator {
     fun formatInRemaining(remainingMillis: Long): String {
         val compact = formatCompactRemaining(remainingMillis)
         return if (compact == "Now") "now" else "in $compact"
+    }
+
+    private data class IqamathSlot(
+        val key: String,
+        val adhanMillis: Long,
+        val offsetMin: Int,
+        val iqamathMillis: Long
+    )
+
+    private fun extractEnabledIqamathSlots(
+        schedule: PrayerSchedule,
+        iqamathMinutes: Map<String, Int>
+    ): List<IqamathSlot> {
+        val fard = listOf(
+            "fajr" to schedule.fajr,
+            "dhuhr" to schedule.dhuhr,
+            "asr" to schedule.asr,
+            "maghrib" to schedule.maghrib,
+            "isha" to schedule.isha
+        )
+        return fard.mapNotNull { (key, adhanDate) ->
+            val offsetMin = iqamathMinutes[key] ?: 0
+            if (offsetMin <= 0) null
+            else IqamathSlot(
+                key = key,
+                adhanMillis = adhanDate.time,
+                offsetMin = offsetMin,
+                iqamathMillis = adhanDate.time + offsetMin * 60_000L
+            )
+        }
+    }
+
+    /**
+     * Finds the next upcoming Fard Iqamath (Fajr, Dhuhr, Asr, Maghrib, Isha — Sunrise omitted),
+     * wrapping cleanly to tomorrow's Fajr Iqamath after tonight's Isha Iqamath passes, and computes
+     * progress either within the active post-Adhan Iqamath window or since the previous Iqamath milestone.
+     */
+    fun findUpcomingIqamath(
+        coordinates: Coordinates,
+        now: Date,
+        authority: CalculationAuthority,
+        madhab: Madhab,
+        adjustmentsMinutes: Map<String, Int>,
+        highLatitudeRule: HighLatitudeRule,
+        iqamathMinutes: Map<String, Int>,
+        todaySchedule: PrayerSchedule
+    ): UpcomingIqamath? {
+        val nowMillis = now.time
+        val enabledToday = extractEnabledIqamathSlots(todaySchedule, iqamathMinutes)
+
+        for (idx in enabledToday.indices) {
+            val slot = enabledToday[idx]
+            if (slot.iqamathMillis > nowMillis) {
+                val inWindow = nowMillis >= slot.adhanMillis
+                val startMillis = if (inWindow) {
+                    slot.adhanMillis
+                } else if (idx > 0) {
+                    enabledToday[idx - 1].iqamathMillis
+                } else {
+                    val calYesterday = Calendar.getInstance().apply {
+                        time = now
+                        add(Calendar.DAY_OF_YEAR, -1)
+                    }
+                    val yesterdaySchedule = calculate(
+                        coordinates = coordinates,
+                        date = calYesterday.time,
+                        authority = authority,
+                        madhab = madhab,
+                        adjustmentsMinutes = adjustmentsMinutes,
+                        highLatitudeRule = highLatitudeRule
+                    )
+                    extractEnabledIqamathSlots(yesterdaySchedule, iqamathMinutes)
+                        .lastOrNull()?.iqamathMillis
+                        ?: (slot.iqamathMillis - 8 * 3_600_000L)
+                }
+                val span = (slot.iqamathMillis - startMillis).coerceAtLeast(1L)
+                val progress = (((nowMillis - startMillis).toDouble() / span.toDouble()) * 100.0)
+                    .toInt()
+                    .coerceIn(0, 100)
+                return UpcomingIqamath(
+                    prayerKey = slot.key,
+                    adhanTime = Date(slot.adhanMillis),
+                    iqamathTime = Date(slot.iqamathMillis),
+                    offsetMinutes = slot.offsetMin,
+                    remainingMillis = slot.iqamathMillis - nowMillis,
+                    progressPercent = progress,
+                    isInIqamathWindow = inWindow
+                )
+            }
+        }
+
+        // All of today's Iqamaths have passed; pick tomorrow's first enabled Fard Iqamath
+        val calTomorrow = Calendar.getInstance().apply {
+            time = now
+            add(Calendar.DAY_OF_YEAR, 1)
+        }
+        val tomorrowSchedule = calculate(
+            coordinates = coordinates,
+            date = calTomorrow.time,
+            authority = authority,
+            madhab = madhab,
+            adjustmentsMinutes = adjustmentsMinutes,
+            highLatitudeRule = highLatitudeRule
+        )
+        val firstTomorrow = extractEnabledIqamathSlots(tomorrowSchedule, iqamathMinutes).firstOrNull()
+            ?: return null
+        val startMillis = enabledToday.lastOrNull()?.iqamathMillis ?: todaySchedule.isha.time
+        val span = (firstTomorrow.iqamathMillis - startMillis).coerceAtLeast(1L)
+        val progress = (((nowMillis - startMillis).toDouble() / span.toDouble()) * 100.0)
+            .toInt()
+            .coerceIn(0, 100)
+        return UpcomingIqamath(
+            prayerKey = firstTomorrow.key,
+            adhanTime = Date(firstTomorrow.adhanMillis),
+            iqamathTime = Date(firstTomorrow.iqamathMillis),
+            offsetMinutes = firstTomorrow.offsetMin,
+            remainingMillis = max(0L, firstTomorrow.iqamathMillis - nowMillis),
+            progressPercent = progress,
+            isInIqamathWindow = false
+        )
     }
 
     val PRESET_CITIES = listOf(

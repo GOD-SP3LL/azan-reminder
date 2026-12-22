@@ -26,4 +26,7 @@
     <color name="segmented_pill_stroke">#33FFFFFF</color>
     <color name="segmented_text_selected">#FFFFFF</color>
     <color name="segmented_text_unselected">#94A3B8</color>
+    <!-- Hero Counter Tile (Matches Dark Widget Counter Surface) -->
+    <color name="hero_counter_surface">#141416</color>
+    <color name="hero_counter_border">#262629</color>
 </resources>
