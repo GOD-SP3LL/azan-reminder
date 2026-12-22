@@ -25,13 +25,13 @@
 
 ---
 
-## 📥 Download v2.0.0
+## 📥 Download v2.0.1
 
 Get the latest signed release APK directly:
 
 <p align="center">
-  <a href="https://github.com/GOD-SP3LL/azan-reminder/releases/download/v2.0.0/Azan-Reminder-v2.0.0.apk">
-    <img src="https://img.shields.io/badge/⬇️_Download_APK-v2.0.0-2563EB?style=for-the-badge&logo=android&logoColor=white" alt="Download Azan Reminder v2.0.0 APK" />
+  <a href="https://github.com/GOD-SP3LL/azan-reminder/releases/download/v2.0.1/Azan-Reminder-v2.0.1.apk">
+    <img src="https://img.shields.io/badge/⬇️_Download_APK-v2.0.1-2563EB?style=for-the-badge&logo=android&logoColor=white" alt="Download Azan Reminder v2.0.1 APK" />
   </a>
 </p>
 
@@ -40,8 +40,9 @@ Get the latest signed release APK directly:
 
 ---
 
-## ✨ What's New in v2.0.0
+## ✨ What's New in v2.0.1
 
+- **🎯 Restored Classic Iqamath Rows inside Unified Adjustments:** Within the single `Prayer & Iqamath` Settings dialog (`Prayer & Iqamath Adjustments`), the `IQAMATH · MINUTES AFTER ADHAN` section now uses clean clickable rows (`Fajr 20 min >` .. `Isha 15 min >`) that open the focused delay picker (`- / +` stepper + `5m–30m` preset chips) with live parent sync on save.
 - **🕌 Live Iqamath Countdown Engine & Circular Gauges:** Replaced the hero illustration card with [`HeroCountdownRingView`](android-app/app/src/main/java/com/azan/reminder/ui/views/HeroCountdownRingView.kt) and updated both Dark & Light [`AzanWidgetProvider`](android-app/app/src/main/java/com/azan/reminder/AzanWidgetProvider.kt) widgets (`Now` view) to count down live to the upcoming Fard Iqamath—sweeping `0% -> 100%` across post-Adhan Iqamath windows (`10m` down to `1m`, then per-second `59s..1s`) and wrapping cleanly to tomorrow's Fajr Iqamath after Isha.
 - **🎨 Synchronized Active Prayer Accents:** Unified the current active prayer's palette across the hero countdown gauge, bottom Iqamath strip, all timetable Iqamath sub-times, and Settings/Adjustment dialogs—shifting automatically across Fajr, Sunrise, Dhuhr, Asr, Maghrib, and Isha.
 - **⚙️ Unified Prayer & Iqamath Adjustments Tab:** Consolidated Adhan time offsets (`-60..+60m`) and per-prayer Iqamath delays (`0..60m`) into a single `Prayer & Iqamath` Settings row that opens one dual adjustment modal with live cross-linked clock previews and rapid-tap / hold-to-repeat steppers.
