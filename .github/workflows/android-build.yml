@@ -25,7 +25,15 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x android-app/gradlew
 
-      - name: Build with Gradle
+      - name: Build Debug APK with Gradle
         run: |
           cd android-app
           ./gradlew assembleDebug --stacktrace
+
+      - name: Upload Verified Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: azan-reminder-debug-apk
+          path: android-app/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
